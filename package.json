@@ -1,0 +1,24 @@
+{
+  "name": "call-billing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Call logging and weekly billing for a phone-based coach (Twilio + Stripe)",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "luxon": "^3.7.2",
+    "nodemailer": "^10.6.5",
+    "stripe": "^23.3.0",
+    "twilio": "^6.4.0"
+  }
+}
