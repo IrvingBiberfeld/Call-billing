@@ -11,7 +11,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "demo": "DATA_DIR=./demo-data node scripts/seed-demo.js && DATA_DIR=./demo-data ADMIN_PASSWORD=demo SESSION_SECRET=demo-secret-demo-secret-demo BILLING_ENABLED=false TWILIO_VALIDATE_SIGNATURES=false node src/server.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

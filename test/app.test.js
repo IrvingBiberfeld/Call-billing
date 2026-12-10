@@ -201,7 +201,7 @@ test('declined card: marked unpaid, client emailed, charged again after updating
   assert.equal(charge.status, 'paid');
   assert.equal(t.db.prepare('SELECT card_last4 FROM clients WHERE id=?').get(client.id).card_last4, '5555');
   const portal = await (await t.get(`/portal/${client.portal_token}`)).text();
-  assert.match(portal, /mastercard ending 5555/);
+  assert.match(portal, /Mastercard ending 5555/);
   assert.match(portal, /Zoom session/);
   t.close();
 });

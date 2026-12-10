@@ -118,10 +118,12 @@ ${charges.map((c) => html`<tr id="c${c.id}"><td>${c.id}</td><td><a href="/admin/
     const recent = db.prepare(`SELECT * FROM calls WHERE coach_id=? ORDER BY started_at DESC LIMIT 15`).all(coach.id);
     const farFuture = '9999-01-01T00:00:00.000Z';
     const pending = clientsList().map((k) => ({ k, items: unbilledItems(db, coach, k.id, farFuture) })).filter((p) => p.items.length);
-    const week = lastFinishedWeek(coach.timezone, new Date(), config.billing.hour);
     const lastRun = db.prepare('SELECT * FROM billing_runs WHERE coach_id=? ORDER BY period_start DESC LIMIT 1').get(coach.id);
+    const week = lastFinishedWeek(coach.timezone, new Date(), config.billing.hour);
     const st = configStatus();
-    const missing = Object.entries(st).filter(([, v]) => !v).map(([k]) => k);
+    const LABELS = { admin: 'dashboard password', twilio: 'Twilio number', coachPhone: "her phone number", stripe: 'Stripe', stripeWebhook: 'Stripe webhook', email: 'email sending', publicUrl: 'web address' };
+    const missing = Object.entries(st).filter(([, v]) => !v).map(([k]) => LABELS[k]);
+    const weekDone = db.prepare('SELECT 1 FROM billing_runs WHERE coach_id=? AND period_start=?').get(coach.id, week.start);
 
     res.send(render(req, 'Overview', html`
 ${missing.length ? html`<div class="flash err">Setup not finished: ${missing.join(', ')}. See <a href="/admin/setup">Setup</a>.</div>` : ''}
@@ -140,8 +142,8 @@ ${pending.length ? html`<table><tr><th>Client</th><th class="num">Items</th><th 
 ${pending.map(({ k, items }) => html`<tr><td><a href="/admin/clients/${k.id}">${k.name}</a></td><td class="num">${items.length}</td>
 <td class="num">${items.reduce((s, i) => s + i.minutes, 0)}</td><td class="num">${money(items.reduce((s, i) => s + i.amount_cents, 0))}</td>
 <td>${k.card_last4 ? `•••• ${k.card_last4}` : pill('no_card', 'no card')}</td></tr>`)}</table>` : html`<p class="muted">Nothing yet.</p>`}
-<form method="post" action="/admin/billing/run" style="margin-top:10px" onsubmit="return confirm('Charge everyone now for the week of ${week.label}? Each week is only billed once.')">
-<button class="grey">Run billing now for ${week.label}</button></form>
+${weekDone ? html`<p class="muted">Last week (${week.label}) has been billed. These will be charged next Monday.</p>` : html`<form method="post" action="/admin/billing/run" style="margin-top:10px" onsubmit="return confirm('Charge everyone now for the week of ${week.label}? Each week is only billed once.')">
+<button class="grey">Run billing now for ${week.label}</button></form>`}
 <h2>Recent calls</h2>${callRows(recent)}<p><a href="/admin/calls">All calls →</a></p>`));
   });
 

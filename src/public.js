@@ -7,11 +7,12 @@ import { fmtDate, fmtDateTime } from './time.js';
 import { startCardSetup, finishCardSetup, chargeItems, handleStripeEvent } from './billing.js';
 import { config } from './config.js';
 
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const STATUS_TEXT = { paid: 'Paid', paid_outside: 'Paid', failed: 'Card declined', no_card: 'Waiting for card', pending: 'Pending', processing: 'Processing', void: 'Cancelled' };
 
 function currentRates(db, coach) {
   const today = new Date().toISOString().slice(0, 10);
-  return db.prepare(`SELECT * FROM rates WHERE coach_id=? ORDER BY kind, effective_from`).all(coach.id)
+  return db.prepare(`SELECT * FROM rates WHERE coach_id=? ORDER BY kind DESC, effective_from`).all(coach.id)
     .filter((r, i, all) => {
       const next = all.find((x) => x.kind === r.kind && x.effective_from > r.effective_from && x.effective_from <= today);
       return !next; // keep the current rate and any future ones
@@ -89,9 +90,9 @@ I authorize ${coach.name} to charge my saved card weekly for sessions at the rat
       title: `Your account – ${coach.name}`,
       flash: req.query.saved ? 'Your card is saved. Thank you!' : null,
       error: req.query.cancelled ? 'Card was not changed.' : null,
-      body: html`<h1>Hi ${client.name}</h1>
+      body: html`<h1>Hi ${client.name}</h1><p class="muted">Your account for sessions with ${coach.name}</p>
 ${unpaid.length ? html`<div class="flash err">You have ${money(unpaid.reduce((s, c) => s + c.amount_cents, 0))} unpaid. Update your card and we'll charge it right away.</div>` : ''}
-<div class="card"><b>Card on file:</b> ${client.card_last4 ? `${client.card_brand || 'Card'} ending ${client.card_last4}` : 'none yet'}
+<div class="card"><b>Card on file:</b> ${client.card_last4 ? `${cap(client.card_brand || 'card')} ending ${client.card_last4}` : 'none yet'}
 <form method="post" action="/portal/${client.portal_token}/card" style="margin-top:10px"><button>${client.card_last4 ? 'Update card' : 'Add card'}</button></form>
 <p class="muted">Phone on file: ${formatPhone(client.phone)}. Please call from this number so your sessions are matched to you.</p></div>
 <h2>Receipts</h2>

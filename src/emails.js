@@ -35,7 +35,7 @@ export function welcomeEmail(coach, client) {
 
 export function receiptEmail(coach, client, charge, items) {
   const url = portalUrl(client);
-  const card = client.card_last4 ? ` to your ${client.card_brand || 'card'} ending ${client.card_last4}` : '';
+  const card = client.card_last4 ? ` to your ${(client.card_brand || 'card').replace(/^./, (c) => c.toUpperCase())} ending ${client.card_last4}` : '';
   return {
     to: client.email,
     subject: `Receipt from ${coach.name}: ${money(charge.amount_cents)}`,
