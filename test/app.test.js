@@ -241,7 +241,7 @@ test('dashboard needs the password; pages render; manual Zoom session and rate c
   assert.equal(priceMinutes(rateFor(t.db, t.coach, 'phone', '2027-06-02T15:00:00Z'), 45), 20000);
 
   const signup = await (await t.get('/join/mom')).text();
-  assert.match(signup, /\$150\.00 per 45 min/);
-  assert.match(signup, /\$180\.00 per 45 min/);
+  assert.match(signup, /\$150<\/span> <span class="per">per 45 minutes/);
+  assert.match(signup, /\$180<\/span>/);
   t.close();
 });

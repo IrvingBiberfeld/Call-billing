@@ -5,16 +5,35 @@ import { config } from './config.js';
 
 const portalUrl = (client) => `${config.publicUrl}/portal/${client.portal_token}`;
 
-function wrap(body) {
-  return html`<div style="font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px">${body}</div>`.toString();
+const FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const SERIF = "Georgia,'Times New Roman',serif";
+
+// Email-safe layout: tables and inline styles only. Plum header with the coach's name, white card on blush.
+function wrap(coach, { title, body }) {
+  return html`<!DOCTYPE html><html><body style="margin:0;padding:0;background:#faf4f5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf4f5"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #ecdfe3;border-radius:14px;overflow:hidden">
+<tr><td style="background:#3a1d3f;padding:26px 28px 22px;border-bottom:5px solid #b8325f">
+<div style="font:14px ${raw(FONT)};color:#e8cfdb">${coach.name}</div>
+<div style="font:600 26px/1.2 ${raw(SERIF)};color:#ffffff;margin-top:6px">${title}</div></td></tr>
+<tr><td style="padding:26px 28px;font:15px/1.6 ${raw(FONT)};color:#241a26">${body}</td></tr>
+<tr><td style="padding:16px 28px 22px;border-top:1px solid #ecdfe3;font:12px/1.5 ${raw(FONT)};color:#76697a">
+Questions about a charge? Just reply to this email.</td></tr>
+</table></td></tr></table></body></html>`.toString();
 }
 
-function itemsTable(items, coach) {
-  return html`<table style="border-collapse:collapse;width:100%;margin:12px 0">
-<tr><th align="left" style="border-bottom:1px solid #ddd;padding:4px">Date</th><th align="left" style="border-bottom:1px solid #ddd;padding:4px">Session</th>
-<th align="right" style="border-bottom:1px solid #ddd;padding:4px">Minutes</th><th align="right" style="border-bottom:1px solid #ddd;padding:4px">Amount</th></tr>
-${items.map((i) => html`<tr><td style="padding:4px">${fmtDateTime(i.occurred_at, coach.timezone)}</td><td style="padding:4px">${i.description}</td>
-<td align="right" style="padding:4px">${i.minutes}</td><td align="right" style="padding:4px">${money(i.amount_cents)}</td></tr>`)}
+const button = (url, label) => html`<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 6px"><tr>
+<td style="background:#b8325f;border-radius:10px"><a href="${url}" style="display:inline-block;padding:12px 22px;font:600 15px ${raw(FONT)};color:#ffffff;text-decoration:none">${label}</a></td></tr></table>`;
+
+const cell = 'padding:10px 0;border-bottom:1px solid #f1e6ea;font-size:14px;vertical-align:top';
+const headCell = 'padding:0 0 8px;border-bottom:1px solid #ecdfe3;font-size:12px;color:#76697a;font-weight:600';
+
+function itemsTable(items, coach, total) {
+  return html`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:18px 0 4px">
+<tr><td style="${headCell}">Session</td><td align="right" style="${headCell}">Minutes</td><td align="right" style="${headCell}">Amount</td></tr>
+${items.map((i) => html`<tr><td style="${cell}"><div style="font-weight:600">${i.description}</div><div style="color:#76697a;font-size:13px">${fmtDateTime(i.occurred_at, coach.timezone)}</div></td>
+<td align="right" style="${cell}">${i.minutes}</td><td align="right" style="${cell};white-space:nowrap">${money(i.amount_cents)}</td></tr>`)}
+<tr><td style="padding:14px 0 0;font-weight:600">Total</td><td></td><td align="right" style="padding:14px 0 0;font:600 20px ${raw(SERIF)};color:#3a1d3f;white-space:nowrap">${money(total)}</td></tr>
 </table>`;
 }
 
@@ -22,26 +41,32 @@ function itemsText(items, coach) {
   return items.map((i) => `  ${fmtDateTime(i.occurred_at, coach.timezone)}  ${i.description}  ${i.minutes} min  ${money(i.amount_cents)}`).join('\n');
 }
 
+const cap = (x) => (x || 'card').replace(/^./, (c) => c.toUpperCase());
+
 export function welcomeEmail(coach, client) {
   const url = portalUrl(client);
   return {
     to: client.email,
     subject: `You're all set with ${coach.name}`,
     text: `Hi ${client.name},\n\nYour card is saved. Each Monday you'll be charged for the previous week's sessions with ${coach.name}, and you'll get an itemized receipt by email.\n\nTo update your card or see past receipts, use your personal link:\n${url}\n\nPlease keep this link private.`,
-    html: wrap(html`<p>Hi ${client.name},</p><p>Your card is saved. Each Monday you'll be charged for the previous week's sessions with ${coach.name}, and you'll get an itemized receipt by email.</p>
-<p>To update your card or see past receipts, use your personal link:<br><a href="${url}">${url}</a></p><p class="muted">Please keep this link private.</p>`),
+    html: wrap(coach, { title: "You're all set", body: html`<p style="margin:0 0 12px">Hi ${client.name.split(' ')[0]},</p>
+<p style="margin:0 0 12px">Your card is saved. Each Monday you'll be charged for the previous week's sessions, and you'll get an itemized receipt like this one by email.</p>
+<p style="margin:0">Your personal page shows past receipts and lets you update your card any time.</p>${button(url, 'Open my page')}
+<p style="margin:10px 0 0;font-size:13px;color:#76697a">Please keep this link private.</p>` }),
   };
 }
 
 export function receiptEmail(coach, client, charge, items) {
   const url = portalUrl(client);
-  const card = client.card_last4 ? ` to your ${(client.card_brand || 'card').replace(/^./, (c) => c.toUpperCase())} ending ${client.card_last4}` : '';
+  const card = client.card_last4 ? ` to your ${cap(client.card_brand)} ending ${client.card_last4}` : '';
   return {
     to: client.email,
     subject: `Receipt from ${coach.name}: ${money(charge.amount_cents)}`,
     text: `Hi ${client.name},\n\nWe charged ${money(charge.amount_cents)}${card} for last week's sessions:\n\n${itemsText(items, coach)}\n\nTotal: ${money(charge.amount_cents)}\n\nReceipts and card settings: ${url}`,
-    html: wrap(html`<p>Hi ${client.name},</p><p>We charged <b>${money(charge.amount_cents)}</b>${card} for last week's sessions:</p>
-${itemsTable(items, coach)}<p><b>Total: ${money(charge.amount_cents)}</b></p><p><a href="${url}">See receipts or update your card</a></p>`),
+    html: wrap(coach, { title: `Receipt · ${money(charge.amount_cents)}`, body: html`<p style="margin:0 0 6px">Hi ${client.name.split(' ')[0]},</p>
+<p style="margin:0">Thank you. We charged <b>${money(charge.amount_cents)}</b>${card} for last week's sessions.</p>
+${itemsTable(items, coach, charge.amount_cents)}
+<p style="margin:18px 0 0;font-size:14px"><a href="${url}" style="color:#b8325f">See all receipts or update your card</a></p>` }),
   };
 }
 
@@ -54,9 +79,11 @@ export function paymentProblemEmail(coach, client, charge, items, reason) {
     to: client.email,
     subject: `Action needed: payment for sessions with ${coach.name}`,
     text: `Hi ${client.name},\n\n${intro}\n\n${itemsText(items, coach)}\n\nPlease add or update your card here and we'll charge it right away:\n${url}`,
-    html: wrap(html`<p>Hi ${client.name},</p><p>${intro}</p>${itemsTable(items, coach)}
-<p><a href="${url}" style="background:#2457c5;color:#fff;padding:9px 16px;border-radius:5px;text-decoration:none">Update my card</a></p>
-<p>We'll charge it right away once it's updated.</p>`),
+    html: wrap(coach, { title: reason === 'no_card' ? 'Please add a card' : 'Your card was declined', body: html`<p style="margin:0 0 6px">Hi ${client.name.split(' ')[0]},</p>
+<p style="margin:0">${intro}</p>
+${itemsTable(items, coach, charge.amount_cents)}
+${button(url, reason === 'no_card' ? 'Add my card' : 'Update my card')}
+<p style="margin:6px 0 0;font-size:14px;color:#76697a">As soon as it's updated we'll charge it automatically. Nothing else to do.</p>` }),
   };
 }
 
@@ -67,8 +94,10 @@ export function adminSummaryEmail(coach, period, results) {
     to: config.email.adminEmail,
     subject: `Weekly billing ${period.label}: ${money(total)} collected`,
     text: `Billing for ${period.label}\n\n${lines || '  No billable sessions.'}\n\nCollected: ${money(total)}\nDashboard: ${config.publicUrl}/admin`,
-    html: wrap(html`<p>Billing for ${period.label}</p><pre>${lines || 'No billable sessions.'}</pre><p>Collected: <b>${money(total)}</b></p>
-<p><a href="${config.publicUrl}/admin">Open dashboard</a></p>`),
+    html: wrap(coach, { title: `Weekly billing · ${money(total)}`, body: html`<p style="margin:0 0 12px">Billing for ${period.label}:</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">${results.length ? results.map((r) => html`<tr><td style="${cell}">${r.client}</td>
+<td style="${cell}">${r.status === 'paid' ? 'Paid' : r.status === 'no_card' ? 'No card' : 'Declined'}</td><td align="right" style="${cell}">${money(r.amount)}</td></tr>`) : html`<tr><td style="${cell}">No billable sessions.</td></tr>`}</table>
+${button(`${config.publicUrl}/admin`, 'Open dashboard')}` }),
   };
 }
 

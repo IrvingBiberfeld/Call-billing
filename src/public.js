@@ -1,8 +1,8 @@
 import express from 'express';
-import { html, page } from './html.js';
+import { html, clientPage, icon } from './html.js';
 import { normalizePhone, formatPhone } from './phone.js';
 import { upsertClient } from './db.js';
-import { money, describeRate } from './pricing.js';
+import { money } from './pricing.js';
 import { fmtDate, fmtDateTime } from './time.js';
 import { startCardSetup, finishCardSetup, chargeItems, handleStripeEvent } from './billing.js';
 import { config } from './config.js';
@@ -19,10 +19,14 @@ function currentRates(db, coach) {
     });
 }
 
+const dollars = (cents) => money(cents).replace(/\.00$/, '');
+const KIND_LABEL = { phone: 'Phone session', in_person: 'In person or Zoom' };
+
 function ratesList(db, coach) {
   const today = new Date().toISOString().slice(0, 10);
-  return html`<ul>${currentRates(db, coach).map((r) => html`<li>${r.kind === 'phone' ? 'Phone' : 'In person or Zoom'}: ${describeRate(r)}
-    (billed by the minute)${r.effective_from > today ? html` <span class="muted">from ${fmtDate(r.effective_from + 'T12:00:00Z', 'UTC')}</span>` : ''}</li>`)}</ul>`;
+  return html`<div class="rates">${currentRates(db, coach).map((r) => html`<div class="rate"><div><b>${KIND_LABEL[r.kind]}</b>
+${r.effective_from > today ? html`<span class="soon">From ${fmtDate(r.effective_from + 'T12:00:00Z', 'UTC')}</span>` : html`<span class="per">Current rate</span>`}</div>
+<div class="num"><span class="price">${dollars(r.cents_per_block)}</span> <span class="per">per ${r.block_minutes} minutes</span></div></div>`)}</div>`;
 }
 
 export function publicRouter(ctx) {
@@ -34,21 +38,25 @@ export function publicRouter(ctx) {
 
   // ---------- one-time signup ----------
   function joinPage(coach, { error, values = {} } = {}) {
-    return page({
+    return clientPage({
       title: `Sign up – ${coach.name}`,
+      kicker: 'Sessions with',
+      heading: coach.name,
+      lede: 'Sign up once and your sessions are billed for you. No invoices to chase, no transfers to remember.',
       error,
-      body: html`<h1>Sessions with ${coach.name}</h1>
-<p>Sign up once so your phone sessions are billed automatically. Each Monday your saved card is charged for the
-previous week's sessions, and you get an itemized receipt by email.</p>
-<div class="card">${ratesList(db, coach)}<p class="muted">Calls are rounded to the nearest minute.</p></div>
-<form method="post" class="card">
-<label>Full name</label><input name="name" required value="${values.name || ''}">
-<label>Email (for receipts)</label><input name="email" type="email" required value="${values.email || ''}">
-<label>The phone number you call from</label><input name="phone" type="tel" required placeholder="(555) 123-4567" value="${values.phone || ''}">
-<p><label style="font-weight:normal"><input type="checkbox" name="agree" required style="width:auto">
-I authorize ${coach.name} to charge my saved card weekly for sessions at the rates above.</label></p>
-<button>Continue to add card</button>
-<p class="muted">Next you'll enter your card on a secure Stripe page. Nothing is charged today.</p></form>`,
+      body: html`<div class="steps">
+<div class="step">${icon('phone', 22)}<b>Call as usual</b>Use the phone number you give below.</div>
+<div class="step">${icon('mail', 22)}<b>Monday receipt</b>Each week's sessions, itemized by email.</div>
+<div class="step">${icon('card', 22)}<b>Card charged</b>Your saved card pays automatically.</div></div>
+<div class="card"><h3>Rates</h3>${ratesList(db, coach)}<p class="muted small" style="margin:10px 0 0">Billed by the minute, rounded to the nearest minute.</p></div>
+<form method="post" class="card"><h3>Your details</h3>
+<label for="f-name">Full name</label><input id="f-name" name="name" autocomplete="name" required value="${values.name || ''}">
+<label for="f-email">Email for receipts</label><input id="f-email" name="email" type="email" autocomplete="email" required value="${values.email || ''}">
+<label for="f-phone">The phone number you call from</label><input id="f-phone" name="phone" type="tel" autocomplete="tel" required placeholder="(555) 123-4567" value="${values.phone || ''}">
+<label class="check" style="margin:18px 0"><input type="checkbox" name="agree" required>
+<span>I authorize ${coach.name} to charge my saved card weekly for sessions at the rates above.</span></label>
+<button class="block">Continue to add card</button>
+<p class="secure">${icon('lock', 15)} Next is Stripe's secure card page. Nothing is charged today.</p></form>`,
     });
   }
 
@@ -86,21 +94,24 @@ I authorize ${coach.name} to charge my saved card weekly for sessions at the rat
     const coach = ctx.coach;
     const charges = db.prepare(`SELECT * FROM charges WHERE client_id=? AND status!='void' ORDER BY created_at DESC LIMIT 52`).all(client.id);
     const unpaid = charges.filter((c) => ['failed', 'no_card'].includes(c.status));
-    res.send(page({
+    const range = (c) => `${fmtDate(c.period_start, coach.timezone)} – ${fmtDate(new Date(new Date(c.period_end) - 1).toISOString(), coach.timezone)}`;
+    res.send(clientPage({
       title: `Your account – ${coach.name}`,
+      kicker: `Your sessions with ${coach.name}`,
+      heading: `Hi ${client.name.split(' ')[0]}`,
       flash: req.query.saved ? 'Your card is saved. Thank you!' : null,
-      error: req.query.cancelled ? 'Card was not changed.' : null,
-      body: html`<h1>Hi ${client.name}</h1><p class="muted">Your account for sessions with ${coach.name}</p>
-${unpaid.length ? html`<div class="flash err">You have ${money(unpaid.reduce((s, c) => s + c.amount_cents, 0))} unpaid. Update your card and we'll charge it right away.</div>` : ''}
-<div class="card"><b>Card on file:</b> ${client.card_last4 ? `${cap(client.card_brand || 'card')} ending ${client.card_last4}` : 'none yet'}
-<form method="post" action="/portal/${client.portal_token}/card" style="margin-top:10px"><button>${client.card_last4 ? 'Update card' : 'Add card'}</button></form>
-<p class="muted">Phone on file: ${formatPhone(client.phone)}. Please call from this number so your sessions are matched to you.</p></div>
+      error: req.query.cancelled ? 'Your card was not changed.' : null,
+      body: html`${unpaid.length ? html`<div class="flash err"><b>${money(unpaid.reduce((s, c) => s + c.amount_cents, 0))} is unpaid.</b> Update your card below and it will be charged right away.</div>` : ''}
+<div class="card"><div class="cardline"><div class="cardchip"><div class="chip">${client.card_last4 ? (client.card_brand || 'card').slice(0, 4).toUpperCase() : '—'}</div>
+<div><b>${client.card_last4 ? `${cap(client.card_brand || 'card')} ending ${client.card_last4}` : 'No card saved yet'}</b><div class="muted small">Charged each Monday for the week before</div></div></div>
+<form method="post" action="/portal/${client.portal_token}/card"><button class="${client.card_last4 && !unpaid.length ? 'ghost' : ''}">${client.card_last4 ? 'Update card' : 'Add card'}</button></form></div>
+<p class="muted small" style="margin:14px 0 0">Phone on file: <b class="nowrap">${formatPhone(client.phone)}</b>. Please call from this number so your sessions are matched to you.</p></div>
 <h2>Receipts</h2>
-${charges.length ? charges.map((c) => html`<div class="card"><b>${fmtDate(c.period_start, coach.timezone)} – ${fmtDate(new Date(new Date(c.period_end) - 1).toISOString(), coach.timezone)}</b>
- · ${money(c.amount_cents)} · <span class="pill ${c.status}">${STATUS_TEXT[c.status]}</span>
-<table style="margin-top:8px"><tr><th>Date</th><th>Session</th><th class="num">Minutes</th><th class="num">Amount</th></tr>
-${chargeItems(db, c.id).map((i) => html`<tr><td>${fmtDateTime(i.occurred_at, coach.timezone)}</td><td>${i.description}</td><td class="num">${i.minutes}</td><td class="num">${money(i.amount_cents)}</td></tr>`)}
-</table></div>`) : html`<p class="muted">No charges yet.</p>`}`,
+${charges.length ? charges.map((c) => html`<div class="card receipt"><div class="receipt-head"><div><b>${range(c)}</b></div>
+<div><span class="amt">${money(c.amount_cents)}</span> <span class="pill ${c.status}">${STATUS_TEXT[c.status]}</span></div></div>
+<table class="stack"><tr><th>Date</th><th>Session</th><th class="num">Minutes</th><th class="num">Amount</th></tr>
+${chargeItems(db, c.id).map((i) => html`<tr><td class="nowrap">${fmtDateTime(i.occurred_at, coach.timezone)}</td><td>${i.description}</td><td class="num">${i.minutes}</td><td class="num">${money(i.amount_cents)}</td></tr>`)}
+</table></div>`) : html`<div class="empty">No charges yet. Your first receipt arrives the Monday after your first session.</div>`}`,
     }));
   });
 
