@@ -4,6 +4,7 @@ import { config } from './config.js';
 import { nowIso, findClientByPhone, getClient } from './db.js';
 import { normalizePhone, isNorthAmerican } from './phone.js';
 import { roundMinutes } from './pricing.js';
+import { textNewCaller } from './sms.js';
 
 const { VoiceResponse } = twilio.twiml;
 const VOICE = { voice: 'Polly.Joanna' };
@@ -61,6 +62,10 @@ export function voiceRouter(ctx) {
       vr.say(VOICE, 'Sorry, this line is not set up yet. Goodbye.');
       return twiml(res, vr);
     }
+    // New callers hear one short sentence first, so they know a text is coming (carriers expect this notice).
+    if (!client && config.sms.enabled && config.sms.newCallerNotice) {
+      vr.say(VOICE, `Thanks for calling ${coach.name}. After your call, we'll text you a link to set up billing. Connecting you now.`);
+    }
     // Ring her phone, showing the caller's own number. With screening on, she presses a key to
     // accept, so her phone's voicemail picking up never counts as a session.
     const dial = vr.dial({ callerId: req.body.From, timeout: config.twilio.ringSeconds, action: '/twilio/dial-done', answerOnBridge: true });
@@ -107,6 +112,9 @@ export function voiceRouter(ctx) {
       db.prepare(`UPDATE calls SET status='completed', started_at=?, ended_at=?, duration_seconds=?, billable_minutes=? WHERE id=?`)
         .run(startedAt, now.toISOString(), seconds, roundMinutes(seconds), call.id);
       vr.hangup();
+      // A caller who hasn't signed up yet gets the signup link by text. The call stays on file and is
+      // attached to them (and billed the following Monday) once they sign up with this phone number.
+      if (call.direction === 'inbound' && !call.client_id) textNewCaller(ctx, call.client_phone);
     } else if (call.direction === 'inbound') {
       db.prepare(`UPDATE calls SET status='missed', ended_at=? WHERE id=?`).run(now.toISOString(), call.id);
       vr.say(VOICE, `Sorry, ${ctx.coach.name} can't take your call right now. Please leave a message after the tone.`);

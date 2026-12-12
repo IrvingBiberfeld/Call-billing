@@ -63,7 +63,8 @@ export function publicRouter(ctx) {
   r.get('/join/:slug', (req, res) => {
     if (req.params.slug !== ctx.coach.slug) return res.status(404).send('Not found');
     if (req.query.session_id) return res.redirect(`/join/${req.params.slug}/done?session_id=${encodeURIComponent(req.query.session_id)}`);
-    res.send(joinPage(ctx.coach, { error: req.query.cancelled ? 'Card not saved. You can try again below.' : null }));
+    const phone = normalizePhone(req.query.phone);
+    res.send(joinPage(ctx.coach, { error: req.query.cancelled ? 'Card not saved. You can try again below.' : null, values: { phone: phone ? formatPhone(phone) : '' } }));
   });
 
   r.post('/join/:slug', form, async (req, res) => {
@@ -83,6 +84,24 @@ export function publicRouter(ctx) {
       console.error('Signup failed', err.message);
       res.status(502).send(joinPage(coach, { error: 'Something went wrong connecting to the payment page. Please try again.', values: req.body }));
     }
+  });
+
+  // ---------- privacy and terms (texting registration requires both) ----------
+  r.get('/privacy', (req, res) => {
+    const c = ctx.coach;
+    res.send(clientPage({ title: `Privacy – ${c.name}`, kicker: c.name, heading: 'Privacy policy', body: html`<div class="card">
+<p>We collect your name, email, phone number, the times and lengths of calls with ${c.name}, and in-person or Zoom sessions, so we can bill you for sessions.</p>
+<p>Card details are entered on Stripe's secure page and stored by Stripe, not on this site. Calls are connected through Twilio. Emails are sent through our email provider.</p>
+<p>We use your phone number to match your calls to your account and, if you call before signing up, to text you a signup link. We do not sell or share your information, and mobile phone numbers and texting consent are never shared with third parties for marketing.</p>
+<p>To see or delete your information, reply to any receipt email.</p></div>` }));
+  });
+
+  r.get('/terms', (req, res) => {
+    const c = ctx.coach;
+    res.send(clientPage({ title: `Terms – ${c.name}`, kicker: c.name, heading: 'Terms', body: html`<div class="card">
+<p><b>Billing.</b> Sessions are billed by the minute at the rates on the signup page, rounded to the nearest minute. Each Monday your saved card is charged for the previous week and you get an itemized receipt by email. Calls made before you signed up, from the phone number you sign up with, are included in your first charge.</p>
+<p><b>Text messages.</b> If you call ${c.name} before signing up, you'll get one text with a signup link, and we may text you your account link if you ask. Message frequency varies and is low. Message and data rates may apply. Reply STOP to opt out, HELP for help.</p>
+<p><b>Questions</b> about a charge: reply to any receipt email.</p></div>` }));
   });
 
   // ---------- client portal (private link) ----------

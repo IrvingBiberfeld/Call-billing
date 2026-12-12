@@ -4,11 +4,12 @@ import { html, raw, page, adminPage, initials, icon } from './html.js';
 import { config, configStatus } from './config.js';
 import { upsertClient, getClient } from './db.js';
 import { normalizePhone, formatPhone } from './phone.js';
-import { money, describeRate, roundMinutes } from './pricing.js';
+import { money, describeRate, roundMinutes, rateFor, priceMinutes } from './pricing.js';
 import { fmtDateTime, fmtDate, fmtDuration, localToUtc, lastFinishedWeek } from './time.js';
 import { unbilledItems, attemptCharge, runBilling, chargeItems } from './billing.js';
 import { startClickToCall } from './voice.js';
 import { sentLog } from './mailer.js';
+import { lastText, resendSignupLink, sendPortalLink } from './sms.js';
 
 // ---------- login (one shared admin password, signed cookie) ----------
 const COOKIE = 'cb_admin';
@@ -93,15 +94,24 @@ ${calls.map((c) => {
     return html`<tr>
 <td class="nowrap">${fmtDateTime(c.started_at, tz())}</td>
 ${showClient ? html`<td>${client ? who(client) : html`<div>${pill('unknown', 'Unknown')} <span class="nowrap">${formatPhone(c.client_phone)}</span></div>
+${textLine(c.client_phone, `/admin/calls/${c.id}/text`)}
 ${editable ? html`<form class="inline" method="post" action="/admin/calls/${c.id}/assign" style="display:flex;gap:6px;margin-top:6px"><select name="client_id" aria-label="Assign to client">
 <option value="">Assign to…</option>${clients.map((k) => html`<option value="${k.id}">${k.name}</option>`)}</select><button class="small">Save</button></form>` : ''}`}</td>` : ''}
 <td>${c.direction === 'inbound' ? 'Client' : 'Coach'}</td>
 <td>${pill(c.status === 'failed' ? 'missed' : c.status, CALL_STATUS[c.status])}${c.voicemail_url ? html` <a href="${c.voicemail_url}.mp3" target="_blank" class="small">Listen</a>` : ''}</td>
 <td class="num">${fmtDuration(c.duration_seconds)}</td>
 <td class="num">${editable ? html`<form class="minutes" method="post" action="/admin/calls/${c.id}/minutes"><input name="minutes" inputmode="numeric" aria-label="Billed minutes" value="${c.billable_minutes}"><button class="small ghost">Set</button></form>` : c.billable_minutes}</td>
-<td class="small">${c.charge_id ? html`<a href="/admin/charges#c${c.charge_id}">Charge #${c.charge_id}</a>` : c.waived ? 'Free (waived)' : c.status === 'completed' ? html`<span class="nowrap">Next Monday</span>` : html`<span class="muted">–</span>`}</td>
+<td class="small">${c.charge_id ? html`<a href="/admin/charges#c${c.charge_id}">Charge #${c.charge_id}</a>` : c.waived ? 'Free (waived)' : c.status === 'completed' ? html`<span class="nowrap">${client ? 'Next Monday' : 'After signup'}</span>` : html`<span class="muted">–</span>`}</td>
 <td>${editable && c.status === 'completed' ? html`<form class="inline" method="post" action="/admin/calls/${c.id}/waive"><button class="small ghost">${c.waived ? 'Un-waive' : 'Waive'}</button></form>` : ''}</td></tr>`;
   })}</table></div>`;
+  };
+
+  // "Link texted Dec 8 · Resend" under a caller who hasn't signed up.
+  const textLine = (phone, action) => {
+    const t = phone ? lastText(db, C().id, phone) : null;
+    return html`<div class="small" style="display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap">
+<span class="muted">${t ? (t.status === 'sent' ? `Signup link texted ${fmtDate(t.created_at, tz())}` : `Text failed ${fmtDate(t.created_at, tz())}`) : 'No signup link texted yet'}</span>
+${config.sms.enabled ? html`<form class="inline" method="post" action="${action}"><button class="small ghost">${t ? 'Resend link' : 'Text signup link'}</button></form>` : ''}</div>`;
   };
 
   const chargeRows = (charges) => html`<div class="tablewrap"><table class="stack"><tr><th>#</th><th>Client</th><th>Week of</th><th class="num">Amount</th><th>Status</th><th></th></tr>
@@ -117,18 +127,19 @@ ${charges.map((c) => html`<tr id="c${c.id}" class="has-sub"><td class="muted">${
   r.get('/', (req, res) => {
     const coach = C();
     const unpaid = db.prepare(`SELECT * FROM charges WHERE coach_id=? AND status IN ('failed','no_card','pending') ORDER BY created_at DESC`).all(coach.id);
-    const unknown = db.prepare(`SELECT * FROM calls WHERE coach_id=? AND client_id IS NULL AND charge_id IS NULL AND status IN ('completed','in-progress') ORDER BY started_at DESC LIMIT 50`).all(coach.id);
+    const unknown = db.prepare(`SELECT * FROM calls WHERE coach_id=? AND client_id IS NULL AND charge_id IS NULL AND status IN ('completed','in-progress') ORDER BY started_at DESC LIMIT 200`).all(coach.id);
     const recent = db.prepare(`SELECT * FROM calls WHERE coach_id=? ORDER BY started_at DESC LIMIT 15`).all(coach.id);
     const farFuture = '9999-01-01T00:00:00.000Z';
     const pending = clientsList().map((k) => ({ k, items: unbilledItems(db, coach, k.id, farFuture) })).filter((p) => p.items.length);
     const lastRun = db.prepare('SELECT * FROM billing_runs WHERE coach_id=? ORDER BY period_start DESC LIMIT 1').get(coach.id);
     const week = lastFinishedWeek(coach.timezone, new Date(), config.billing.hour);
     const st = configStatus();
-    const LABELS = { admin: 'dashboard password', twilio: 'Twilio number', coachPhone: "her phone number", stripe: 'Stripe', stripeWebhook: 'Stripe webhook', email: 'email sending', publicUrl: 'web address' };
+    const LABELS = { admin: 'dashboard password', twilio: 'Twilio number', coachPhone: "her phone number", stripe: 'Stripe', stripeWebhook: 'Stripe webhook', email: 'email sending', publicUrl: 'web address', sms: 'texting (waiting for Twilio approval)' };
     const missing = Object.entries(st).filter(([, v]) => !v).map(([k]) => LABELS[k]);
     const weekDone = db.prepare('SELECT 1 FROM billing_runs WHERE coach_id=? AND period_start=?').get(coach.id, week.start);
 
     const unpaidTotal = unpaid.reduce((s, c) => s + c.amount_cents, 0);
+    const unknownValue = unknown.filter((c) => !c.waived).reduce((s, c) => s + priceMinutes(rateFor(db, coach, 'phone', c.started_at), c.billable_minutes), 0);
     const pendingTotal = pending.reduce((s, p) => s + p.items.reduce((t, i) => t + i.amount_cents, 0), 0);
     res.send(render(req, 'Overview', html`
 ${top('Overview', `Billing runs every Monday at ${config.billing.hour}:00. ${lastRun ? `Last run ${fmtDate(lastRun.ran_at, coach.timezone)}.` : 'No billing runs yet.'}`)}
@@ -136,12 +147,12 @@ ${missing.length ? html`<div class="flash err">Setup not finished: ${missing.joi
 <div class="tiles">
 <div class="tile ${unpaidTotal ? 'alert' : ''}"><span class="lbl">Unpaid</span><span class="big">${money(unpaidTotal)}</span><span class="sub">${unpaid.length} charge${unpaid.length === 1 ? '' : 's'} need attention</span></div>
 <div class="tile"><span class="lbl">To bill next Monday</span><span class="big">${money(pendingTotal)}</span><span class="sub">${pending.length} client${pending.length === 1 ? '' : 's'}</span></div>
-<div class="tile"><span class="lbl">Unknown callers</span><span class="big">${unknown.length}</span><span class="sub">Not billed until assigned</span></div>
+<div class="tile ${unknown.length ? 'alert' : ''}"><span class="lbl">Not signed up yet</span><span class="big">${money(unknownValue)}</span><span class="sub">${unknown.length} call${unknown.length === 1 ? '' : 's'}, billed once they sign up</span></div>
 </div>
 <div class="linkbox">${raw('<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>')}<span>Signup link for clients</span><code>${signupUrl()}</code></div>
 
 <h2>Unpaid</h2>${unpaid.length ? chargeRows(unpaid) : empty('Nothing unpaid. Everyone is up to date.')}
-${unknown.length ? html`<h2>Unknown callers</h2>${callRows(unknown)}` : ''}
+${unknown.length ? html`<h2>Callers who haven't signed up</h2><p class="muted small" style="margin:-4px 0 12px">These calls stay here until the caller signs up with the same phone number (then they're billed the next Monday), or you assign them to a client, or waive them.</p>${callRows(unknown)}` : ''}
 <h2>Waiting to be billed</h2>
 ${pending.length ? html`<div class="tablewrap"><table class="stack"><tr><th>Client</th><th class="num">Sessions</th><th class="num">Minutes</th><th class="num">Amount</th><th>Card</th></tr>
 ${pending.map(({ k, items }) => html`<tr><td>${who(k)}</td><td class="num">${items.length}</td>
@@ -170,6 +181,17 @@ ${weekDone ? html`<p class="muted small">Last week (${week.label}) has been bill
     const client = getClient(db, Number(req.body.client_id));
     if (call && client) db.prepare('UPDATE calls SET client_id=? WHERE id=?').run(client.id, call.id);
     res.redirect(303, back(req, '/admin/calls'));
+  });
+
+  r.post('/calls/:id/text', async (req, res) => {
+    const call = db.prepare('SELECT * FROM calls WHERE id=? AND coach_id=?').get(Number(req.params.id), C().id);
+    try {
+      if (!call?.client_phone) throw new Error('No phone number for this call.');
+      await resendSignupLink(ctx, call.client_phone);
+      res.redirect(303, withMsg(back(req, '/admin'), `Signup link texted to ${formatPhone(call.client_phone)}.`));
+    } catch (err) {
+      res.redirect(303, withMsg(back(req, '/admin'), `Could not send text: ${err.message}`));
+    }
   });
 
   r.post('/calls/:id/waive', (req, res) => {
@@ -215,7 +237,8 @@ ${rows.map((k) => html`<tr><td class="muted">${k.code}</td><td>${who(k)}${k.acti
     const cap = (x) => (x || 'card').replace(/^./, (c) => c.toUpperCase());
     res.send(render(req, k.name, html`<div class="top"><div class="who" style="gap:14px"><span class="avatar" style="width:52px;height:52px;font-size:18px">${initials(k.name)}</span>
 <div><h1>${k.name}</h1><p class="muted">Client code ${k.code}${k.active ? '' : ' · archived'}</p></div></div>
-<form class="inline" method="post" action="/admin/clients/${k.id}/call"><button>${icon('phone')} Call now</button></form></div>
+<div class="actions">${config.sms.enabled && k.phone ? html`<form class="inline" method="post" action="/admin/clients/${k.id}/text"><button class="ghost">${icon('mail')} Text their link</button></form>` : ''}
+<form class="inline" method="post" action="/admin/clients/${k.id}/call"><button>${icon('phone')} Call now</button></form></div></div>
 <div class="tiles">
 <div class="tile"><span class="lbl">Phone</span><span class="big" style="font-size:20px">${formatPhone(k.phone) || '–'}</span><span class="sub">${k.email || 'No email'}</span></div>
 <div class="tile ${k.card_last4 ? '' : 'alert'}"><span class="lbl">Card</span><span class="big" style="font-size:20px">${k.card_last4 ? `${cap(k.card_brand)} •••• ${k.card_last4}` : 'None yet'}</span><span class="sub">${k.card_last4 ? 'Charged each Monday' : 'Send them their personal link'}</span></div>
@@ -243,6 +266,17 @@ ${rows.map((k) => html`<tr><td class="muted">${k.code}</td><td>${who(k)}${k.acti
     }
     if (phone) db.prepare('UPDATE calls SET client_id=? WHERE coach_id=? AND client_id IS NULL AND client_phone=? AND charge_id IS NULL').run(k.id, C().id, phone);
     res.redirect(303, withMsg(`/admin/clients/${k.id}`, 'Saved.'));
+  });
+
+  r.post('/clients/:id/text', async (req, res) => {
+    const k = getClient(db, Number(req.params.id));
+    try {
+      if (!k?.phone) throw new Error('This client has no phone number.');
+      await sendPortalLink(ctx, k);
+      res.redirect(303, withMsg(`/admin/clients/${k.id}`, `Personal link texted to ${formatPhone(k.phone)}.`));
+    } catch (err) {
+      res.redirect(303, withMsg(`/admin/clients/${req.params.id}`, `Could not send text: ${err.message}`));
+    }
   });
 
   r.post('/clients/:id/call', async (req, res) => {
@@ -362,6 +396,7 @@ ${row(st.coachPhone, "Her phone (calls forward here)", `COACH_PHONE = ${formatPh
 ${row(st.stripe, 'Stripe (cards)', 'STRIPE_SECRET_KEY')}
 ${row(st.stripeWebhook, 'Stripe webhook', 'STRIPE_WEBHOOK_SECRET')}
 ${row(st.email, 'Email sending', 'EMAIL_FROM plus RESEND_API_KEY or SMTP_* settings')}
+${row(st.sms, 'Texting new callers', 'SMS_ENABLED=true after Twilio approves the texting registration (A2P 10DLC); optional TWILIO_MESSAGING_SERVICE_SID')}
 </table></div>
 <h2>Paste these into Twilio and Stripe</h2>
 <div class="card"><p>Twilio → Phone Numbers → your number → "A call comes in" (Webhook, HTTP POST):<br><code>${config.publicUrl}/twilio/voice</code></p>

@@ -30,6 +30,13 @@ export const config = {
     ringSeconds: Number(env.RING_SECONDS || 20),
   },
 
+  sms: {
+    // Texts the signup link to new callers. Leave off until Twilio approves the texting registration (A2P 10DLC).
+    enabled: bool(env.SMS_ENABLED, false),
+    messagingServiceSid: env.TWILIO_MESSAGING_SERVICE_SID || '',
+    newCallerNotice: bool(env.NEW_CALLER_NOTICE, true),
+  },
+
   stripe: {
     secretKey: env.STRIPE_SECRET_KEY || '',
     webhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
@@ -60,6 +67,7 @@ export function configStatus() {
     stripe: Boolean(config.stripe.secretKey),
     stripeWebhook: Boolean(config.stripe.webhookSecret),
     email: Boolean(config.email.from && (config.email.resendApiKey || config.email.smtpHost)),
+    sms: config.sms.enabled,
     publicUrl: !config.publicUrl.includes('localhost'),
   };
 }

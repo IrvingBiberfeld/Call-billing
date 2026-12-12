@@ -245,3 +245,75 @@ test('dashboard needs the password; pages render; manual Zoom session and rate c
   assert.match(signup, /\$180<\/span>/);
   t.close();
 });
+
+function fakeTwilio() {
+  const sent = [];
+  return { sent, messages: { create: async (p) => { sent.push(p); return { sid: `SM${sent.length}` }; } } };
+}
+
+async function talkedCall(t, sid, from) {
+  await t.post('/twilio/voice', { CallSid: sid, From: from, To: BUSINESS });
+  await t.post(`/twilio/screen-accept?parent=${sid}`, { Digits: '1' });
+  t.db.prepare('UPDATE calls SET accepted_at=? WHERE call_sid=?').run(minutesAgo(20), sid);
+  await t.post('/twilio/dial-done', { CallSid: sid, DialCallStatus: 'completed' });
+  await new Promise((ok) => setTimeout(ok, 20)); // the text is sent in the background
+}
+
+test('new caller: goes straight through, gets the signup link by text once, call is billed after signup', async () => {
+  const t = await setup();
+  t.ctx.twilio = fakeTwilio();
+  config.sms.enabled = true;
+  try {
+    const xml = await (await t.post('/twilio/voice', { CallSid: 'CN0', From: '+15556667777', To: BUSINESS })).text();
+    assert.match(xml, /we'll text you a link/);
+    assert.match(xml, /<Dial/);
+
+    await talkedCall(t, 'CN1', '+15556667777');
+    assert.equal(t.ctx.twilio.sent.length, 1);
+    const text = t.ctx.twilio.sent[0];
+    assert.equal(text.to, '+15556667777');
+    assert.equal(text.from, BUSINESS);
+    assert.match(text.body, /https:\/\/billing\.example\.com\/join\/mom\?phone=%2B15556667777/);
+    assert.match(text.body, /Reply STOP/);
+
+    await talkedCall(t, 'CN2', '+15556667777'); // second call: no automatic repeat
+    assert.equal(t.ctx.twilio.sent.length, 1);
+
+    // Dashboard shows them and can resend.
+    const cookie = await adminCookie(t);
+    const overview = await (await t.get('/admin', { cookie })).text();
+    assert.match(overview, /haven&#39;t signed up|haven't signed up/);
+    assert.match(overview, /Signup link texted/);
+    const id = t.db.prepare(`SELECT id FROM calls WHERE call_sid='CN1'`).get().id;
+    await t.post(`/admin/calls/${id}/text`, {}, { cookie });
+    assert.equal(t.ctx.twilio.sent.length, 2);
+
+    // Signup page link has their phone filled in.
+    const join = await (await t.get('/join/mom?phone=%2B15556667777')).text();
+    assert.match(join, /value="\(555\) 666-7777"/);
+
+    // They sign up: both calls attach to them and are billed the next Monday.
+    const client = upsertClient(t.db, t.coach.id, { name: 'New Caller', email: 'nc@example.com', phone: '+15556667777' });
+    const n = t.db.prepare('SELECT COUNT(*) n FROM calls WHERE client_id=?').get(client.id).n;
+    assert.equal(n, 3);
+  } finally {
+    config.sms.enabled = false;
+    t.close();
+  }
+});
+
+test('known clients get no text, and nothing is texted while texting is off', async () => {
+  const t = await setup();
+  t.ctx.twilio = fakeTwilio();
+  upsertClient(t.db, t.coach.id, { name: 'Jane Client', email: 'jane@example.com', phone: CLIENT_PHONE });
+  config.sms.enabled = true;
+  await talkedCall(t, 'CK1', CLIENT_PHONE);
+  config.sms.enabled = false;
+  await talkedCall(t, 'CK2', '+15558889999');
+  assert.equal(t.ctx.twilio.sent.length, 0);
+  const xml = await (await t.post('/twilio/voice', { CallSid: 'CK3', From: '+15558889990', To: BUSINESS })).text();
+  assert.doesNotMatch(xml, /text you/);
+  assert.equal((await t.get('/privacy')).status, 200);
+  assert.equal((await t.get('/terms')).status, 200);
+  t.close();
+});

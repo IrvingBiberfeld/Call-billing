@@ -107,6 +107,19 @@ CREATE TABLE IF NOT EXISTS charge_items (
   amount_cents INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY,
+  coach_id INTEGER NOT NULL REFERENCES coaches(id),
+  to_phone TEXT NOT NULL,
+  kind TEXT NOT NULL, -- 'signup_link' (automatic after a new caller's call) or 'manual'
+  body TEXT NOT NULL,
+  status TEXT NOT NULL, -- sent | failed
+  twilio_sid TEXT,
+  error TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS messages_phone ON messages (coach_id, to_phone);
+
 CREATE TABLE IF NOT EXISTS billing_runs (
   id INTEGER PRIMARY KEY,
   coach_id INTEGER NOT NULL REFERENCES coaches(id),

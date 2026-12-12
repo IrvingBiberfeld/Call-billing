@@ -55,6 +55,9 @@ call(jane, -1, 1, 20, 0, 22, { status: 'voicemail', vm: 'https://api.twilio.com/
 call(jane, 0, 0, 10, 0, 2702); call(marcus, 0, 1, 14, 0, 1955); call(null, 0, 1, 17, 15, 1312, { phone: '+15165550166' });
 call(priya, 0, 2, 11, 0, 2580, { dir: 'outbound' }); session(marcus, 0, 2, 13, 'in_person', 50);
 
+db.prepare(`INSERT INTO messages (coach_id, to_phone, kind, body, status, twilio_sid, created_at) VALUES (?,?,?,?,?,?,?)`)
+  .run(coach.id, '+15165550166', 'signup_link', 'demo', 'sent', 'SMdemo', thisMonday.plus({ days: 1, hours: 18 }).toUTC().toISO());
+
 // Pretend Stripe: every card works except Daniel's.
 const stripe = {
   paymentIntents: {

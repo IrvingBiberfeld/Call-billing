@@ -11,6 +11,7 @@ Never paste passwords or keys into chat or email.
 | **Railway** (railway.com) | Runs the app 24/7 and keeps its data | $5/month (Hobby plan; a small app like this fits inside it) |
 | **Twilio** (you have a trial) | The business phone number; forwards calls to her flip phone | ~$1.15/month for the number, plus about 2¢ per minute of call (a 45‑minute session costs about $1) |
 | **Stripe** | Saves clients' cards and charges them | No monthly fee; about 2.9% + 30¢ per charge |
+| **Twilio texting registration** (A2P 10DLC) | Lets the app text new callers the signup link | About $20 once ($4.50 registration + $15 review), then $1.50–$2/month, plus about 1.3¢ per text |
 | **Resend** (resend.com) | Sends receipts and "update your card" emails | Free up to 3,000 emails/month |
 | **A web domain** (e.g. from Cloudflare or Namecheap) | Needed so emails come from a real address like billing@herbusiness.com | About $10–15/year |
 
@@ -55,7 +56,34 @@ Twilio's trial won't work for real clients (callers hear a trial message and onl
 3. **API Keys → Create**; paste into Railway as `RESEND_API_KEY`.
 4. Paste into Railway: `EMAIL_FROM` = `Her Name <billing@yourdomain.com>`, `EMAIL_REPLY_TO` = her real email, `ADMIN_EMAIL` = your email (you'll get a summary every Monday).
 
-## Step 5. Check it
+## Step 5. Texting new callers (A2P 10DLC registration)
+
+When someone who hasn't signed up calls, the call goes straight through to her as usual. After they hang up, the app texts them the signup link (with their phone number already filled in). When they sign up, that first call is attached to them and charged the next Monday with everything else.
+
+US phone carriers require every business that texts from a regular phone number to register first. This is called **A2P 10DLC**. Texts from unregistered numbers get blocked. Calls are not affected, so everything else works while you wait.
+
+**Which kind to pick:**
+- **Sole Proprietor**: if she has no business tax ID (EIN) and files under her own SSN. Cheapest: $4.50 once, $15 review, then $2/month. Allows one texting number, which is all we need.
+- **Low-Volume Standard**: if she has an EIN. $4.50 once, $15 review, then $1.50/month (pick the low-volume mixed campaign type).
+
+**How long it takes:** registering the brand takes minutes. The review of what you'll be texting (the "campaign") takes **up to about a week**, sometimes longer if they ask for changes.
+
+**Steps (in Twilio):**
+1. **Messaging → Regulatory compliance → Onboarding** and start A2P 10DLC registration. Choose Sole Proprietor or Low-Volume Standard (see above).
+2. Enter her name, address and email. For Sole Proprietor, Twilio texts a code to a mobile number, which can be her flip phone. Reply within 24 hours.
+3. Create a **Messaging Service**, add the business number to it, and copy its ID (starts with `MG`) into Railway as `TWILIO_MESSAGING_SERVICE_SID`.
+4. Register the campaign. Use these answers:
+   - **Use case:** Customer care (or "Sole proprietor" if that's the only option).
+   - **Description:** "Sends a one-time signup link to people who call [her name] for a coaching session, so they can set up billing. Occasionally sends a client their account link on request."
+   - **How people opt in:** "The caller phones our business number. Before the call connects, a recorded message says we'll text a signup link after the call. Only callers receive texts."
+   - **Sample message:** "Thanks for calling [her name]. To set up billing for your sessions, please sign up here (takes a minute): [link] Reply STOP to opt out."
+   - **Privacy policy link:** `PUBLIC_URL/privacy` and **Terms link:** `PUBLIC_URL/terms` (the app already has both pages).
+   - Opt-out (STOP) and help (HELP) replies are handled by Twilio automatically.
+5. When Twilio shows the campaign as **Approved**, paste into Railway: `SMS_ENABLED` = `true`.
+
+Until then, the dashboard still lists every caller who hasn't signed up, so you can send them the link another way.
+
+## Step 6. Check it
 
 Open `PUBLIC_URL/admin`, log in, and open **Setup**: every line should have a ✅.
 
@@ -65,6 +93,7 @@ Then test: sign up as a client yourself using the signup link (with your phone),
 
 - **Clients call the business number.** Her flip phone rings showing the client's number. She hears "Call from Jane, press any key to accept." She presses any key and talks. That's it.
 - **Calling a client back:** she calls the business number from her own phone, enters her PIN then #, then the client's code (on the dashboard, e.g. `101`) then #, or a 10-digit number then #. The client sees the business number. You can also press **Call now** on a client's page: her phone rings, she presses a key, and the client is called.
+- **New callers** (not signed up yet) go straight through. They hear one short sentence first ("after your call we'll text you a link to set up billing"), and after they hang up they get the signup link by text. Their calls wait on the dashboard under "Callers who haven't signed up" and are charged the Monday after they sign up. If someone never signs up, their calls stay listed there; you can press **Resend link**, assign the call to a client, or waive it.
 - **Missed calls** go to voicemail; recordings show on the dashboard.
 - **In-person or Zoom sessions:** add them on the dashboard's **Sessions** page.
 - **Every Monday at 8 am** clients are charged for last week and get an itemized receipt. Anyone whose card fails gets an email with a link to update it, and shows as unpaid on the dashboard. As soon as they update the card it's charged automatically.
@@ -73,4 +102,4 @@ Then test: sign up as a client yourself using the signup link (with your phone),
 
 ## Sending clients the signup link
 
-The link is on the dashboard Overview: `PUBLIC_URL/join/<COACH_SLUG>`. Clients fill in name, email and the phone they'll call from, then save a card on Stripe's secure page. Nothing is charged at signup. Calls they made before signing up from that same phone are attached to them automatically and billed the next Monday (you can waive any of them on the Calls page).
+The link is on the dashboard Overview: `PUBLIC_URL/join/<COACH_SLUG>`. Clients fill in name, email and the phone they'll call from, then save a card on Stripe's secure page. Nothing is charged at signup. Calls they made before signing up from that same phone are attached to them automatically and billed the next Monday (you can waive any of them on the Calls page). Once texting is approved, new callers get this link by text automatically, and a client's page on the dashboard has a **Text their link** button.

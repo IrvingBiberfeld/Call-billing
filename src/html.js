@@ -207,7 +207,7 @@ export function clientPage({ title, kicker, heading, lede, body, flash, error })
   return html`${head(title)}<body>
 <header class="cover"><div class="in">${kicker ? html`<p class="kicker">${kicker}</p>` : ''}<h1>${heading}</h1>${lede ? html`<p class="lede">${lede}</p>` : ''}</div><div class="ribbon"></div></header>
 <main class="page">${notices(flash, error)}${body}</main>
-<footer class="foot">${icon('lock', 14)} Card details are handled by Stripe and never stored on this site.</footer>
+<footer class="foot">${icon('lock', 14)} Card details are handled by Stripe and never stored on this site.<br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
 </body></html>`.toString();
 }
 

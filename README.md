@@ -12,7 +12,7 @@ Logs a coach's phone sessions through a Twilio business number and charges clien
 - **Signup**: `/join/<slug>` collects name, email, phone and consent, then Stripe Checkout in setup mode (a SetupIntent) saves the card. Each client gets a private portal link (`/portal/<token>`) to update their card and see itemized receipts.
 - **Billing**: every Monday from `BILLING_HOUR` (coach time zone) the app charges each client for all unbilled items before this Monday 00:00 (one off-session PaymentIntent per client per week) and emails an itemized receipt. Declined or missing card → charge marked unpaid on the dashboard and the client is emailed a link to update the card; updating the card retries their unpaid charges automatically. Runs are recorded per week so a week is never billed twice; if the server was down on Monday it catches up on restart.
 - **Dashboard** (`/admin`): unpaid charges (retry / paid another way / forgive), unknown callers, what will be billed next Monday, all calls (edit minutes, waive, assign), clients, manual in-person/Zoom sessions, charges, rates, setup checklist.
-- **No SMS** anywhere (so no A2P 10DLC registration). Email via Resend's HTTPS API, or SMTP.
+- **Texting new callers**: a caller who isn't a client goes straight through (after a one-sentence notice). When the call ends the app texts them the signup link with their phone prefilled (once automatically; resend from the dashboard). Signing up with that phone attaches their earlier calls, which are billed the next Monday. Calls from people who never sign up stay on the dashboard. Needs Twilio A2P 10DLC approval; off until `SMS_ENABLED=true`. `/privacy` and `/terms` pages exist for the registration. Receipts and card problems still go by email (Resend HTTPS API or SMTP).
 
 ## Stack
 
@@ -27,6 +27,7 @@ src/admin.js      dashboard
 src/db.js         schema (every table has coach_id, ready for multiple coaches)
 src/pricing.js    rounding, rates
 src/scheduler.js  Monday billing check every 10 minutes
+src/sms.js        signup-link texts
 ```
 
 ## Run locally
