@@ -1,11 +1,14 @@
 import express from 'express';
-import { html, clientPage, icon } from './html.js';
+import { html, raw, clientPage, icon } from './html.js';
 import { normalizePhone, formatPhone } from './phone.js';
 import { upsertClient } from './db.js';
 import { money } from './pricing.js';
 import { fmtDate, fmtDateTime } from './time.js';
 import { startCardSetup, finishCardSetup, chargeItems, handleStripeEvent } from './billing.js';
 import { config } from './config.js';
+import { listSlots, createBooking, cancelBooking, canClientCancel, upcomingBookings, getSettings, getBooking, KIND_LABEL } from './booking.js';
+import { fmtSlot, fmtTime, dayKey, fmtDay, zoneName } from './time.js';
+import { howToJoin } from './emails.js';
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const STATUS_TEXT = { paid: 'Paid', paid_outside: 'Paid', failed: 'Card declined', no_card: 'Waiting for card', pending: 'Pending', processing: 'Processing', void: 'Cancelled' };
@@ -20,11 +23,11 @@ function currentRates(db, coach) {
 }
 
 const dollars = (cents) => money(cents).replace(/\.00$/, '');
-const KIND_LABEL = { phone: 'Phone session', in_person: 'In person or Zoom' };
+const RATE_LABEL = { phone: 'Phone session', in_person: 'In person or Zoom' };
 
 function ratesList(db, coach) {
   const today = new Date().toISOString().slice(0, 10);
-  return html`<div class="rates">${currentRates(db, coach).map((r) => html`<div class="rate"><div><b>${KIND_LABEL[r.kind]}</b>
+  return html`<div class="rates">${currentRates(db, coach).map((r) => html`<div class="rate"><div><b>${RATE_LABEL[r.kind]}</b>
 ${r.effective_from > today ? html`<span class="soon">From ${fmtDate(r.effective_from + 'T12:00:00Z', 'UTC')}</span>` : html`<span class="per">Current rate</span>`}</div>
 <div class="num"><span class="price">${dollars(r.cents_per_block)}</span> <span class="per">per ${r.block_minutes} minutes</span></div></div>`)}</div>`;
 }
@@ -45,9 +48,9 @@ export function publicRouter(ctx) {
       lede: 'Sign up once and your sessions are billed for you. No invoices to chase, no transfers to remember.',
       error,
       body: html`<div class="steps">
-<div class="step">${icon('phone', 22)}<b>Call as usual</b>Use the phone number you give below.</div>
-<div class="step">${icon('mail', 22)}<b>Monday receipt</b>Each week's sessions, itemized by email.</div>
-<div class="step">${icon('card', 22)}<b>Card charged</b>Your saved card pays automatically.</div></div>
+<div class="step">${icon('calendar', 22)}<b>Pick your times</b>Right after you save your card.</div>
+<div class="step">${icon('phone', 22)}<b>Talk as usual</b>By phone, Zoom or in person.</div>
+<div class="step">${icon('mail', 22)}<b>Monday receipt</b>Your saved card pays, with an itemized email.</div></div>
 <div class="card"><h3>Rates</h3>${ratesList(db, coach)}<p class="muted small" style="margin:10px 0 0">Billed by the minute, rounded to the nearest minute.</p></div>
 <form method="post" class="card"><h3>Your details</h3>
 <label for="f-name">Full name</label><input id="f-name" name="name" autocomplete="name" required value="${values.name || ''}">
@@ -56,7 +59,7 @@ export function publicRouter(ctx) {
 <label class="check" style="margin:18px 0"><input type="checkbox" name="agree" required>
 <span>I authorize ${coach.name} to charge my saved card weekly for sessions at the rates above.</span></label>
 <button class="block">Continue to add card</button>
-<p class="secure">${icon('lock', 15)} Next is Stripe's secure card page. Nothing is charged today.</p></form>`,
+<p class="secure">${icon('lock', 15)} Next is Stripe's secure card page. Nothing is charged today. Then you can book your session times.</p></form>`,
     });
   }
 
@@ -118,13 +121,14 @@ export function publicRouter(ctx) {
       title: `Your account – ${coach.name}`,
       kicker: `Your sessions with ${coach.name}`,
       heading: `Hi ${client.name.split(' ')[0]}`,
-      flash: req.query.saved ? 'Your card is saved. Thank you!' : null,
-      error: req.query.cancelled ? 'Your card was not changed.' : null,
+      flash: req.query.saved ? 'Your card is saved. Thank you!' : req.query.booked ? 'You are booked. A confirmation is on its way to your email.' : req.query.cancelledBooking ? 'Your session was cancelled.' : null,
+      error: req.query.cancelled ? 'Your card was not changed.' : req.query.err || null,
       body: html`${unpaid.length ? html`<div class="flash err"><b>${money(unpaid.reduce((s, c) => s + c.amount_cents, 0))} is unpaid.</b> Update your card below and it will be charged right away.</div>` : ''}
 <div class="card"><div class="cardline"><div class="cardchip"><div class="chip">${client.card_last4 ? (client.card_brand || 'card').slice(0, 4).toUpperCase() : '—'}</div>
 <div><b>${client.card_last4 ? `${cap(client.card_brand || 'card')} ending ${client.card_last4}` : 'No card saved yet'}</b><div class="muted small">Charged each Monday for the week before</div></div></div>
 <form method="post" action="/portal/${client.portal_token}/card"><button class="${client.card_last4 && !unpaid.length ? 'ghost' : ''}">${client.card_last4 ? 'Update card' : 'Add card'}</button></form></div>
 <p class="muted small" style="margin:14px 0 0">Phone on file: <b class="nowrap">${formatPhone(client.phone)}</b>. Please call from this number so your sessions are matched to you.</p></div>
+${bookingsBlock(client)}
 <h2>Receipts</h2>
 ${charges.length ? charges.map((c) => html`<div class="card receipt"><div class="receipt-head"><div><b>${range(c)}</b></div>
 <div><span class="amt">${money(c.amount_cents)}</span> <span class="pill ${c.status}">${STATUS_TEXT[c.status]}</span></div></div>
@@ -132,6 +136,74 @@ ${charges.length ? charges.map((c) => html`<div class="card receipt"><div class=
 ${chargeItems(db, c.id).map((i) => html`<tr><td class="nowrap">${fmtDateTime(i.occurred_at, coach.timezone)}</td><td>${i.description}</td><td class="num">${i.minutes}</td><td class="num">${money(i.amount_cents)}</td></tr>`)}
 </table></div>`) : html`<div class="empty">No charges yet. Your first receipt arrives the Monday after your first session.</div>`}`,
     }));
+  });
+
+  // ---------- booking ----------
+  function bookingsBlock(client) {
+    const s = getSettings(db, ctx.coach.id);
+    if (!s.enabled) return '';
+    const list = upcomingBookings(db, ctx.coach.id, client.id);
+    return html`<div class="top" style="margin:30px 0 12px;align-items:center"><h2 style="margin:0">Your sessions</h2>
+<a class="btn small" href="/portal/${client.portal_token}/book">${icon('calendar', 16)} Book a time</a></div>
+${list.length ? html`<div class="card">${list.map((b) => html`<div class="bookline"><div><b>${fmtSlot(b.starts_at, ctx.coach.timezone)}</b>
+<div class="muted small">${KIND_LABEL[b.kind]} · ${howToJoin(ctx.coach, b, s)}</div></div>
+${canClientCancel(db, ctx.coach.id, b) ? html`<form method="post" action="/portal/${client.portal_token}/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel this session?')"><button class="small danger">Cancel</button></form>` : html`<span class="muted small">Call to change</span>`}</div>`)}</div>`
+    : html`<div class="empty">No upcoming sessions. <a href="/portal/${client.portal_token}/book">Pick a time</a></div>`}`;
+  }
+
+  r.get('/portal/:token/book', async (req, res) => {
+    const client = byToken(req.params.token);
+    if (!client) return res.status(404).send('Not found');
+    const coach = ctx.coach;
+    const s = getSettings(db, coach.id);
+    if (!s.enabled) return res.redirect(`/portal/${client.portal_token}`);
+    const slots = await listSlots(ctx, {});
+    const days = new Map();
+    for (const sl of slots) {
+      const k = dayKey(sl.start, coach.timezone);
+      if (!days.has(k)) days.set(k, []);
+      days.get(k).push(sl);
+    }
+    res.send(clientPage({
+      title: `Book a time – ${coach.name}`,
+      kicker: req.query.welcome ? 'Your card is saved. One more step' : `Sessions with ${coach.name}`,
+      heading: 'Pick a time',
+      lede: `Sessions are ${s.slotMinutes} minutes. Times are shown in ${zoneName(coach.timezone)}.`,
+      error: req.query.err || null,
+      body: html`<form method="post" class="card">
+<h3>Type of session</h3><div class="kinds">${s.kinds.map((k, i) => html`<label class="kind"><input type="radio" name="kind" value="${k}" ${i === 0 ? raw('checked') : ''}><span>${KIND_LABEL[k]}</span></label>`)}</div>
+<h3 style="margin-top:22px">Open times</h3>
+${days.size ? [...days.entries()].map(([day, list]) => html`<div class="day"><div class="dayname">${fmtDay(day)}</div><div class="slots">
+${list.map((sl) => html`<label class="slot"><input type="radio" name="starts_at" value="${sl.start}" required><span data-utc="${sl.start}">${fmtTime(sl.start, coach.timezone)}</span></label>`)}</div></div>`)
+  : html`<div class="empty">No open times in the next ${s.windowDays} days. Please call to book.</div>`}
+<p class="muted small" id="tzhint" hidden></p>
+${days.size ? html`<button class="block" style="margin-top:18px">Book this time</button>` : ''}
+<p style="text-align:center;margin:14px 0 0"><a href="/portal/${client.portal_token}" class="small">${req.query.welcome ? 'Skip for now' : 'Back to my account'}</a></p></form>
+<script>{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(z&&z!==${raw(JSON.stringify(coach.timezone))}){const f=new Intl.DateTimeFormat([], {hour:'numeric',minute:'2-digit'});for(const e of document.querySelectorAll('[data-utc]'))e.title='Your time: '+f.format(new Date(e.dataset.utc));const h=document.getElementById('tzhint');h.hidden=false;h.textContent='Times are in ${raw(zoneName(coach.timezone))}. Hover or long-press a time to see it in your own time zone.';}}</script>`,
+    }));
+  });
+
+  r.post('/portal/:token/book', express.urlencoded({ extended: false }), async (req, res) => {
+    const client = byToken(req.params.token);
+    if (!client) return res.status(404).send('Not found');
+    try {
+      await createBooking(ctx, { clientId: client.id, startsAt: String(req.body.starts_at || ''), kind: String(req.body.kind || '') });
+      res.redirect(303, `/portal/${client.portal_token}?booked=1`);
+    } catch (err) {
+      res.redirect(303, `/portal/${client.portal_token}/book?err=${encodeURIComponent(err.message)}`);
+    }
+  });
+
+  r.post('/portal/:token/bookings/:id/cancel', async (req, res) => {
+    const client = byToken(req.params.token);
+    const b = client ? getBooking(db, Number(req.params.id)) : null;
+    if (!b || b.client_id !== client.id) return res.status(404).send('Not found');
+    try {
+      await cancelBooking(ctx, b.id);
+      res.redirect(303, `/portal/${client.portal_token}?cancelledBooking=1`);
+    } catch (err) {
+      res.redirect(303, `/portal/${client.portal_token}?err=${encodeURIComponent(err.message)}`);
+    }
   });
 
   r.post('/portal/:token/card', async (req, res) => {
@@ -145,8 +217,10 @@ ${chargeItems(db, c.id).map((i) => html`<tr><td class="nowrap">${fmtDateTime(i.o
     const client = byToken(req.params.token);
     if (!client) return res.status(404).send('Not found');
     if (req.query.cancelled || !req.query.session_id) return res.redirect(`/portal/${client.portal_token}?cancelled=1`);
+    const firstCard = !client.stripe_payment_method_id;
     await finishCardSetup(ctx, String(req.query.session_id));
-    res.redirect(`/portal/${client.portal_token}?saved=1`);
+    const booking = getSettings(db, ctx.coach.id).enabled;
+    res.redirect(firstCard && booking ? `/portal/${client.portal_token}/book?welcome=1` : `/portal/${client.portal_token}?saved=1`);
   });
 
   // ---------- Stripe webhook ----------

@@ -1,6 +1,7 @@
 import { html, raw } from './html.js';
 import { money } from './pricing.js';
-import { fmtDateTime } from './time.js';
+import { fmtDateTime, fmtSlot } from './time.js';
+import { formatPhone } from './phone.js';
 import { config } from './config.js';
 
 const portalUrl = (client) => `${config.publicUrl}/portal/${client.portal_token}`;
@@ -102,3 +103,51 @@ ${button(`${config.publicUrl}/admin`, 'Open dashboard')}` }),
 }
 
 export { raw };
+
+// ---------- bookings ----------
+const KIND = { phone: 'Phone session', zoom: 'Zoom session', in_person: 'In-person session' };
+
+export function howToJoin(coach, booking, settings) {
+  if (booking.kind === 'phone') return `At your session time, please call ${formatPhone(coach.business_number) || coach.name}.`;
+  if (booking.kind === 'zoom') return settings.zoomLink ? `Join on Zoom: ${settings.zoomLink}` : "You'll get the Zoom link before your session.";
+  return settings.address ? `Address: ${settings.address}` : "We'll confirm the address with you.";
+}
+
+export function bookingEmail(coach, client, booking, settings) {
+  const url = portalUrl(client);
+  const when = fmtSlot(booking.starts_at, coach.timezone);
+  const how = howToJoin(coach, booking, settings);
+  return {
+    to: client.email,
+    subject: `Booked: ${KIND[booking.kind]} with ${coach.name}, ${when}`,
+    text: `Hi ${client.name.split(' ')[0]},\n\nYou're booked for a ${KIND[booking.kind].toLowerCase()} with ${coach.name}:\n${when} (${settings.slotMinutes} minutes)\n\n${how}\n\nTo see or cancel your booking: ${url}\n(Online cancellation closes ${settings.cancelHours} hours before.)`,
+    html: wrap(coach, { title: "You're booked", body: html`<p style="margin:0 0 14px">Hi ${client.name.split(' ')[0]},</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf4f5;border-radius:12px"><tr><td style="padding:16px 18px">
+<div style="font-size:13px;color:#76697a">${KIND[booking.kind]} · ${settings.slotMinutes} minutes</div>
+<div style="font:600 21px/1.3 ${raw(SERIF)};color:#3a1d3f;margin-top:4px">${when}</div></td></tr></table>
+<p style="margin:16px 0 0">${how}</p>${button(url, 'See or cancel my booking')}
+<p style="margin:6px 0 0;font-size:13px;color:#76697a">Online cancellation closes ${settings.cancelHours} hours before your session.</p>` }),
+  };
+}
+
+export function bookingCancelledEmail(coach, client, booking, byCoach) {
+  const url = portalUrl(client);
+  const when = fmtSlot(booking.starts_at, coach.timezone);
+  return {
+    to: client.email,
+    subject: `Cancelled: session with ${coach.name}, ${when}`,
+    text: `Hi ${client.name.split(' ')[0]},\n\nYour session on ${when} has been cancelled${byCoach ? ` by ${coach.name}` : ''}.\n\nTo book another time: ${url}`,
+    html: wrap(coach, { title: 'Session cancelled', body: html`<p style="margin:0 0 12px">Hi ${client.name.split(' ')[0]},</p>
+<p style="margin:0">Your session on <b>${when}</b> has been cancelled${byCoach ? ` by ${coach.name}` : ''}.</p>${button(`${url}/book`, 'Book another time')}` }),
+  };
+}
+
+export function newBookingAdminEmail(coach, client, booking) {
+  const when = fmtSlot(booking.starts_at, coach.timezone);
+  return {
+    to: config.email.adminEmail,
+    subject: `New booking: ${client.name}, ${when}`,
+    text: `${client.name} booked a ${KIND[booking.kind].toLowerCase()} on ${when}.\n${config.publicUrl}/admin/schedule`,
+    html: wrap(coach, { title: 'New booking', body: html`<p style="margin:0"><b>${client.name}</b> booked a ${KIND[booking.kind].toLowerCase()} on <b>${when}</b>.</p>${button(`${config.publicUrl}/admin/schedule`, 'Open schedule')}` }),
+  };
+}

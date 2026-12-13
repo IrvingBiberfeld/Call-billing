@@ -39,3 +39,24 @@ export function fmtDuration(seconds) {
   const m = Math.floor(s / 60);
   return `${m}:${String(s % 60).padStart(2, '0')}`;
 }
+
+// "Tue, Dec 15 at 10:00 AM EST"
+export function fmtSlot(iso, timezone) {
+  return DateTime.fromISO(iso, { zone: 'utc' }).setZone(timezone).toFormat("EEE, LLL d 'at' h:mm a ZZZZ");
+}
+
+export function fmtTime(iso, timezone) {
+  return DateTime.fromISO(iso, { zone: 'utc' }).setZone(timezone).toFormat('h:mm a');
+}
+
+export function dayKey(iso, timezone) {
+  return DateTime.fromISO(iso, { zone: 'utc' }).setZone(timezone).toISODate();
+}
+
+export function fmtDay(isoDate) {
+  return DateTime.fromISO(isoDate).toFormat('EEEE, LLL d');
+}
+
+export function zoneName(timezone) {
+  return DateTime.now().setZone(timezone).toFormat('ZZZZZ');
+}

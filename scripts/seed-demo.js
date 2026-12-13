@@ -8,6 +8,7 @@ import { openDb, ensureCoach, upsertClient } from '../src/db.js';
 import { createCharge, attemptCharge } from '../src/billing.js';
 import { lastFinishedWeek } from '../src/time.js';
 import { roundMinutes } from '../src/pricing.js';
+import { getSettings, saveSettings } from '../src/booking.js';
 
 const file = path.join(config.dataDir, 'billing.db');
 fs.rmSync(file, { force: true });
@@ -57,6 +58,22 @@ call(priya, 0, 2, 11, 0, 2580, { dir: 'outbound' }); session(marcus, 0, 2, 13, '
 
 db.prepare(`INSERT INTO messages (coach_id, to_phone, kind, body, status, twilio_sid, created_at) VALUES (?,?,?,?,?,?,?)`)
   .run(coach.id, '+15165550166', 'signup_link', 'demo', 'sent', 'SMdemo', thisMonday.plus({ days: 1, hours: 18 }).toUTC().toISO());
+
+// Bookings: a few this week and next, one closed slot, one extra slot.
+saveSettings(db, coach.id, { ...getSettings(db, coach.id), zoomLink: 'https://zoom.us/j/0000000000', address: '120 Example Ave, Suite 4, New York, NY' });
+const bk = (client, weekOffset, day, hour, kind, by = 'client') => {
+  const s = thisMonday.plus({ weeks: weekOffset, days: day }).set({ hour });
+  db.prepare(`INSERT INTO bookings (coach_id, client_id, starts_at, ends_at, kind, booked_by, google_event_id) VALUES (?,?,?,?,?,?,?)`)
+    .run(coach.id, client.id, s.toUTC().toISO(), s.plus({ minutes: 45 }).toUTC().toISO(), kind, by, 'demo');
+};
+const today = DateTime.now().setZone(tz);
+const dayIdx = today.weekday - 1;
+bk(jane, 0, Math.min(dayIdx + 1, 4), 10, 'phone'); bk(marcus, 0, Math.min(dayIdx + 1, 4), 14, 'zoom', 'coach');
+bk(priya, 1, 0, 11, 'phone'); bk(jane, 1, 1, 15, 'in_person'); bk(daniel, 1, 2, 16, 'phone'); bk(marcus, 1, 3, 10, 'zoom');
+bk(priya, 0, Math.max(dayIdx - 1, 0), 12, 'in_person');
+db.prepare(`INSERT INTO slot_overrides (coach_id, starts_at, state) VALUES (?,?, 'closed'), (?,?, 'closed'), (?,?, 'open')`)
+  .run(coach.id, thisMonday.plus({ weeks: 1, days: 1 }).set({ hour: 10 }).toUTC().toISO(), coach.id, thisMonday.plus({ weeks: 1, days: 1 }).set({ hour: 11 }).toUTC().toISO(),
+    coach.id, thisMonday.plus({ weeks: 1, days: 2 }).set({ hour: 19 }).toUTC().toISO());
 
 // Pretend Stripe: every card works except Daniel's.
 const stripe = {

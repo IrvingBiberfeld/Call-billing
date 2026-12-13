@@ -84,13 +84,13 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--rose
 button,.btn{font:inherit;font-weight:600;font-size:15px;background:var(--rose);color:#fff;border:0;border-radius:10px;padding:11px 18px;cursor:pointer;text-decoration:none;display:inline-flex;gap:8px;align-items:center;justify-content:center;min-height:44px;transition:background .15s}
 button:hover,.btn:hover{background:var(--rose-d);color:#fff}
 button:focus-visible,.btn:focus-visible,a:focus-visible{outline:3px solid rgba(184,50,95,.35);outline-offset:2px}
-button.ghost{background:#fff;color:var(--plum);border:1px solid #dccbd1}button.ghost:hover{background:var(--blush2)}
+button.ghost,.btn.ghost{background:#fff;color:var(--plum);border:1px solid #dccbd1}button.ghost:hover,.btn.ghost:hover{background:var(--blush2);color:var(--plum)}
 button.danger{background:#fff;color:var(--bad);border:1px solid #f0c4cd}button.danger:hover{background:var(--bad-bg)}
 button.small,.btn.small{padding:5px 11px;font-size:13px;min-height:32px;border-radius:8px}
 button.block{width:100%;padding:14px}
 form.inline{display:inline}
 .actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 14px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 14px;align-items:end}
 .flash{background:#fff;border:1px solid var(--line);border-left:4px solid var(--plum2);padding:12px 16px;border-radius:10px;margin-bottom:18px}
 .flash.err{border-left-color:var(--bad);background:#fff8f9}
 .flash.okay{border-left-color:var(--ok)}
@@ -123,6 +123,20 @@ details>summary{cursor:pointer;font-weight:600}
 .receipt-head .amt{font-family:var(--serif);font-size:22px;font-weight:600}
 .receipt table td,.receipt table th{padding:9px 0}
 .receipt table td:first-child,.receipt table th:first-child{padding-right:12px}
+/* booking */
+.kinds{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.kind input,.slot input{position:absolute;opacity:0;width:1px;height:1px}
+.kind span{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border:1px solid #dccbd1;border-radius:999px;cursor:pointer;font-weight:600;background:#fff}
+.kind input:checked+span{background:var(--plum);border-color:var(--plum);color:#fff}
+.day{padding:14px 0;border-bottom:1px dashed var(--line)}.day:last-of-type{border-bottom:0}
+.dayname{font-weight:700;margin-bottom:8px}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.slot span{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #dccbd1;border-radius:10px;cursor:pointer;font-weight:600;font-variant-numeric:tabular-nums;background:#fff;white-space:nowrap}
+.slot span:hover{border-color:var(--rose);color:var(--rose)}
+.slot input:checked+span{background:var(--rose);border-color:var(--rose);color:#fff}
+.kind input:focus-visible+span,.slot input:focus-visible+span{outline:3px solid rgba(184,50,95,.35);outline-offset:2px}
+.bookline{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bookline:first-child{padding-top:0}.bookline:last-child{border-bottom:0;padding-bottom:0}
 footer.foot{text-align:center;color:var(--mute);font-size:13px;padding:0 16px 40px}
 
 /* ---------- dashboard ---------- */
@@ -154,6 +168,20 @@ footer.foot{text-align:center;color:var(--mute);font-size:13px;padding:0 16px 40
 .avatar{width:30px;height:30px;border-radius:50%;background:var(--blush2);color:var(--plum);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
 .minutes{display:inline-flex;gap:4px;align-items:center}.minutes input{width:64px;min-height:32px;padding:4px 8px;font-size:14px;text-align:right}
 td select{min-height:32px;padding:4px 8px;font-size:14px;width:auto}
+.sched{display:grid;gap:10px}
+.sday{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;align-items:start}
+.sday .dn b{display:block}.sday .dn form{margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.tchip{font:inherit;font-size:13px;font-weight:600;min-height:34px;padding:5px 10px;border-radius:9px;border:1px solid #dccbd1;background:#fff;color:var(--ink);display:inline-flex;align-items:center;gap:6px;text-decoration:none;cursor:pointer;font-variant-numeric:tabular-nums}
+.tchip:hover{border-color:var(--rose);background:#fff;color:var(--rose)}
+.tchip.closed{background:repeating-linear-gradient(135deg,#f6eff1 0 6px,#fff 6px 12px);color:var(--mute);text-decoration:line-through}
+.tchip.booked{background:var(--plum);border-color:var(--plum);color:#fff;text-decoration:none}.tchip.booked:hover{color:#fff;background:var(--plum2)}
+.tchip.busy{background:#eeeaec;border-color:#eeeaec;color:var(--mute);cursor:default}
+.tchip.past{opacity:.45;cursor:default}
+.tchip.extra{border-style:dashed}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:0 0 12px}
+.legend .tchip{min-height:24px;padding:1px 8px;font-size:12px;cursor:default}
+@media(max-width:600px){.sday{grid-template-columns:1fr}}
 .empty{background:#fff;border:1px dashed #dccbd1;border-radius:var(--r);padding:18px;color:var(--mute);text-align:center}
 
 @media(max-width:860px){
@@ -178,8 +206,8 @@ td select{min-height:32px;padding:4px 8px;font-size:14px;width:auto}
 const STACK_JS = `new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;const h=c.closest('table').rows[0].cells[i];c.dataset.l=h?h.textContent:''}}).observe(document,{childList:true,subtree:true})`;
 
 const NAV = [
-  ['', 'Overview', 'home'], ['calls', 'Calls', 'phone'], ['clients', 'Clients', 'users'],
-  ['sessions', 'In-person & Zoom', 'calendar'], ['charges', 'Charges', 'card'], ['rates', 'Rates', 'tag'], ['setup', 'Setup', 'gear'],
+  ['', 'Overview', 'home'], ['schedule', 'Schedule', 'calendar'], ['calls', 'Calls', 'phone'], ['clients', 'Clients', 'users'],
+  ['sessions', 'In-person & Zoom', 'check'], ['charges', 'Charges', 'card'], ['rates', 'Rates', 'tag'], ['setup', 'Setup', 'gear'],
 ];
 
 function head(title) {

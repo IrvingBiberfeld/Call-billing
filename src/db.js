@@ -120,6 +120,46 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_phone ON messages (coach_id, to_phone);
 
+CREATE TABLE IF NOT EXISTS bookings (
+  id INTEGER PRIMARY KEY,
+  coach_id INTEGER NOT NULL REFERENCES coaches(id),
+  client_id INTEGER NOT NULL REFERENCES clients(id),
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('phone','zoom','in_person')),
+  status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','cancelled')),
+  booked_by TEXT NOT NULL DEFAULT 'client',
+  google_event_id TEXT,
+  google_error TEXT,
+  session_id INTEGER REFERENCES sessions(id),
+  cancelled_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS bookings_one_per_slot ON bookings (coach_id, starts_at) WHERE status = 'booked';
+
+-- The coach opening an extra slot or closing a normal one.
+CREATE TABLE IF NOT EXISTS slot_overrides (
+  coach_id INTEGER NOT NULL REFERENCES coaches(id),
+  starts_at TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('open','closed')),
+  PRIMARY KEY (coach_id, starts_at)
+);
+
+CREATE TABLE IF NOT EXISTS coach_settings (
+  coach_id INTEGER PRIMARY KEY REFERENCES coaches(id),
+  json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS google_accounts (
+  coach_id INTEGER PRIMARY KEY REFERENCES coaches(id),
+  email TEXT,
+  refresh_token_enc TEXT NOT NULL,
+  access_token TEXT,
+  access_expires_at INTEGER,
+  calendar_id TEXT NOT NULL DEFAULT 'primary',
+  connected_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 CREATE TABLE IF NOT EXISTS billing_runs (
   id INTEGER PRIMARY KEY,
   coach_id INTEGER NOT NULL REFERENCES coaches(id),

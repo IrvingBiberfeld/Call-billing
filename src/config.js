@@ -37,6 +37,11 @@ export const config = {
     newCallerNotice: bool(env.NEW_CALLER_NOTICE, true),
   },
 
+  google: {
+    clientId: env.GOOGLE_CLIENT_ID || '',
+    clientSecret: env.GOOGLE_CLIENT_SECRET || '',
+  },
+
   stripe: {
     secretKey: env.STRIPE_SECRET_KEY || '',
     webhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
@@ -68,6 +73,7 @@ export function configStatus() {
     stripeWebhook: Boolean(config.stripe.webhookSecret),
     email: Boolean(config.email.from && (config.email.resendApiKey || config.email.smtpHost)),
     sms: config.sms.enabled,
+    google: Boolean(config.google.clientId && config.google.clientSecret),
     publicUrl: !config.publicUrl.includes('localhost'),
   };
 }

@@ -10,6 +10,10 @@ import { unbilledItems, attemptCharge, runBilling, chargeItems } from './billing
 import { startClickToCall } from './voice.js';
 import { sentLog } from './mailer.js';
 import { lastText, resendSignupLink, sendPortalLink } from './sms.js';
+import { listSlots, createBooking, cancelBooking, setSlot, upcomingBookings, getSettings, saveSettings, parseRanges, getBooking, KIND_LABEL, DAY_NAMES } from './booking.js';
+import * as google from './google.js';
+import { fmtSlot, fmtTime, dayKey, fmtDay, zoneName } from './time.js';
+import { DateTime } from 'luxon';
 
 // ---------- login (one shared admin password, signed cookie) ----------
 const COOKIE = 'cb_admin';
@@ -134,7 +138,7 @@ ${charges.map((c) => html`<tr id="c${c.id}" class="has-sub"><td class="muted">${
     const lastRun = db.prepare('SELECT * FROM billing_runs WHERE coach_id=? ORDER BY period_start DESC LIMIT 1').get(coach.id);
     const week = lastFinishedWeek(coach.timezone, new Date(), config.billing.hour);
     const st = configStatus();
-    const LABELS = { admin: 'dashboard password', twilio: 'Twilio number', coachPhone: "her phone number", stripe: 'Stripe', stripeWebhook: 'Stripe webhook', email: 'email sending', publicUrl: 'web address', sms: 'texting (waiting for Twilio approval)' };
+    const LABELS = { admin: 'dashboard password', twilio: 'Twilio number', coachPhone: "her phone number", stripe: 'Stripe', stripeWebhook: 'Stripe webhook', email: 'email sending', publicUrl: 'web address', sms: 'texting (waiting for Twilio approval)', google: 'Google Calendar' };
     const missing = Object.entries(st).filter(([, v]) => !v).map(([k]) => LABELS[k]);
     const weekDone = db.prepare('SELECT 1 FROM billing_runs WHERE coach_id=? AND period_start=?').get(coach.id, week.start);
 
@@ -151,6 +155,7 @@ ${missing.length ? html`<div class="flash err">Setup not finished: ${missing.joi
 </div>
 <div class="linkbox">${raw('<svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>')}<span>Signup link for clients</span><code>${signupUrl()}</code></div>
 
+<h2>Coming up</h2>${bookingRows(upcomingBookings(db, coach.id).slice(0, 5))}${upcomingBookings(db, coach.id).length > 5 ? html`<p><a href="/admin/schedule">See all bookings →</a></p>` : ''}
 <h2>Unpaid</h2>${unpaid.length ? chargeRows(unpaid) : empty('Nothing unpaid. Everyone is up to date.')}
 ${unknown.length ? html`<h2>Callers who haven't signed up</h2><p class="muted small" style="margin:-4px 0 12px">These calls stay here until the caller signs up with the same phone number (then they're billed the next Monday), or you assign them to a client, or waive them.</p>${callRows(unknown)}` : ''}
 <h2>Waiting to be billed</h2>
@@ -249,6 +254,8 @@ ${rows.map((k) => html`<tr><td class="muted">${k.code}</td><td>${who(k)}${k.acti
 <div class="row"><div><label for="e-name">Name</label><input id="e-name" name="name" value="${k.name}"></div><div><label for="e-phone">Phone</label><input id="e-phone" name="phone" value="${formatPhone(k.phone)}"></div>
 <div><label for="e-email">Email</label><input id="e-email" name="email" value="${k.email || ''}"></div></div><label for="e-notes">Notes</label><textarea id="e-notes" name="notes">${k.notes || ''}</textarea>
 <label class="check" style="margin:14px 0"><input type="checkbox" name="active" ${k.active ? raw('checked') : ''}> <span>Active</span></label><button>Save</button></form></details>
+<div class="top" style="margin:34px 0 12px;align-items:center"><h2 style="margin:0">Upcoming bookings</h2><a class="btn small ghost" href="/admin/schedule?client=${k.id}#b-client">Book for ${k.name.split(' ')[0]}</a></div>
+${bookingRows(upcomingBookings(db, C().id, k.id), { showClient: false })}
 <h2>Charges</h2>${charges.length ? chargeRows(charges) : empty('None yet.')}
 <h2>Phone calls</h2>${calls.length ? callRows(calls, { showClient: false }) : empty('None yet.')}
 <h2>In-person and Zoom sessions</h2>${sessionRows(sessions)}<p><a href="/admin/sessions?client=${k.id}">Add a session →</a></p>`));
@@ -383,6 +390,192 @@ ${rates.map((x) => html`<tr><td>${x.kind === 'phone' ? 'Phone' : 'In person / Zo
     res.redirect(303, withMsg('/admin/rates', 'Rate saved.'));
   });
 
+  // ---------- schedule & bookings ----------
+  const bookingRows = (list, { showClient = true } = {}) => list.length ? html`<div class="tablewrap"><table class="stack"><tr><th>When</th>${showClient ? html`<th>Client</th>` : ''}<th>Type</th><th>Calendar</th><th></th></tr>
+${list.map((b) => {
+    const k = getClient(db, b.client_id);
+    const past = b.starts_at < new Date().toISOString();
+    return html`<tr><td class="nowrap"><b>${fmtSlot(b.starts_at, tz())}</b>${b.booked_by === 'coach' ? html`<div class="muted small">Booked by you</div>` : ''}</td>
+${showClient ? html`<td>${who(k)}</td>` : ''}<td>${pill('', KIND_LABEL[b.kind])}</td>
+<td class="small">${b.google_event_id ? html`<span class="pill paid">On Google Calendar</span>` : b.google_error ? html`<span class="pill failed" title="${b.google_error}">Not added</span>` : html`<span class="muted">–</span>`}</td>
+<td><div class="actions">${past && b.kind !== 'phone' && !b.session_id ? html`<form class="inline" method="post" action="/admin/bookings/${b.id}/bill"><button class="small">Bill this session</button></form>` : ''}
+${b.session_id ? html`<span class="muted small">Billed as a session</span>` : ''}
+${!past ? html`<form class="inline" method="post" action="/admin/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel this booking? The client will get an email.')"><button class="small danger">Cancel</button></form>` : ''}</div></td></tr>`;
+  })}</table></div>` : empty('No upcoming bookings.');
+
+  r.get('/schedule', async (req, res) => {
+    const coach = C();
+    const s = getSettings(db, coach.id);
+    const week = Math.max(0, Math.min(12, Number.parseInt(req.query.week, 10) || 0));
+    const from = DateTime.now().setZone(coach.timezone).startOf('day').plus({ weeks: week });
+    const slots = await listSlots(ctx, { from: from.toJSDate(), days: 14, admin: true });
+    const byDay = new Map();
+    for (let d = 0; d < 14; d++) byDay.set(from.plus({ days: d }).toISODate(), []);
+    for (const sl of slots) byDay.get(dayKey(sl.start, coach.timezone))?.push(sl);
+    const acc = google.account(ctx);
+    const gReady = configStatus().google;
+    const upcoming = upcomingBookings(db, coach.id);
+    const pre = Number(req.query.client) || null;
+    const chip = (sl) => {
+      const t = fmtTime(sl.start, coach.timezone);
+      if (sl.state === 'booked') { const k = getClient(db, sl.booking.client_id); return html`<a class="tchip booked" href="/admin/clients/${k.id}" title="${KIND_LABEL[sl.booking.kind]} with ${k.name}">${t} · ${initials(k.name)}</a>`; }
+      if (sl.state === 'busy') return html`<span class="tchip busy" title="Busy on her Google Calendar">${t}</span>`;
+      if (sl.past) return html`<span class="tchip past ${sl.state}">${t}</span>`;
+      const next = sl.state === 'open' ? (sl.regular ? 'closed' : 'regular') : (sl.regular ? 'regular' : 'open');
+      return html`<form class="inline" method="post" action="/admin/schedule/slot"><input type="hidden" name="starts_at" value="${sl.start}"><input type="hidden" name="state" value="${next}">
+<button class="tchip ${sl.state} ${sl.regular ? '' : 'extra'}" title="${sl.state === 'open' ? 'Open: click to close' : 'Closed: click to open'}">${t}</button></form>`;
+    };
+    res.send(render(req, 'Schedule', html`${top('Schedule', `Clients book open ${s.slotMinutes}-minute times from their account page. Times in ${zoneName(coach.timezone)}.`,
+      html`<div class="actions"><a class="btn ghost" href="/admin/schedule/hours">${icon('gear', 16)} Hours and rules</a></div>`)}
+${!s.enabled ? html`<div class="flash err">Online booking is turned off. Turn it on under <a href="/admin/schedule/hours">Hours and rules</a>.</div>` : ''}
+<div class="card cardline"><div class="cardchip"><div class="chip" style="cursor:default">${icon('calendar', 16)}</div><div>
+${acc ? html`<b>Connected to Google Calendar</b><div class="muted small">${acc.email || ''} · bookings are added there, and busy times there are hidden from clients</div>`
+    : html`<b>Google Calendar not connected</b><div class="muted small">${gReady ? 'Connect once so bookings appear on her calendar and her busy times are hidden.' : 'Add the Google settings first (see the setup guide), then connect here.'}</div>`}</div></div>
+${acc ? html`<form method="post" action="/admin/google/disconnect"><button class="small ghost">Disconnect</button></form>` : gReady ? html`<a class="btn" href="/admin/google/connect">Connect Google Calendar</a>` : ''}</div>
+
+<h2>Upcoming bookings</h2>${bookingRows(upcoming)}
+
+<div class="top" style="margin:34px 0 12px;align-items:center"><h2 style="margin:0">Open and close times</h2>
+<div class="actions">${week > 0 ? html`<a class="btn small ghost" href="/admin/schedule?week=${week - 2 < 0 ? 0 : week - 2}">← Earlier</a>` : ''}<a class="btn small ghost" href="/admin/schedule?week=${week + 2}">Later →</a></div></div>
+<div class="legend"><span><span class="tchip">10:00 AM</span> open</span><span><span class="tchip closed">10:00 AM</span> closed by you</span><span><span class="tchip booked">10:00 AM · JC</span> booked</span><span><span class="tchip busy">10:00 AM</span> busy on Google</span><span><span class="tchip extra">10:00 AM</span> extra time you added</span></div>
+<p class="muted small" style="margin:-4px 0 12px">Click a time to close it (for example when something comes up) or open it again.</p>
+<div class="sched">${[...byDay.entries()].map(([day, list]) => {
+      const anyOpen = list.some((x) => x.state === 'open' && !x.past);
+      const anyClosed = list.some((x) => x.state === 'closed' && !x.past);
+      return html`<div class="sday"><div class="dn"><b>${fmtDay(day)}</b>
+${anyOpen ? html`<form method="post" action="/admin/schedule/day"><input type="hidden" name="date" value="${day}"><input type="hidden" name="action" value="close"><button class="small ghost">Close day</button></form>`
+    : anyClosed ? html`<form method="post" action="/admin/schedule/day"><input type="hidden" name="date" value="${day}"><input type="hidden" name="action" value="reopen"><button class="small ghost">Reopen day</button></form>` : ''}</div>
+<div class="chips">${list.length ? list.map(chip) : html`<span class="muted small">No hours this day</span>`}</div></div>`;
+    })}</div>
+
+<div class="row" style="gap:0 16px;margin-top:22px">
+<form method="post" action="/admin/schedule/extra" class="card"><h3>Add an extra time</h3><p class="muted small" style="margin:6px 0 0">Opens a one-off time outside her usual hours.</p>
+<div class="row"><div><label for="x-date">Date</label><input id="x-date" type="date" name="date" required></div><div><label for="x-time">Start</label><input id="x-time" type="time" name="time" required></div></div>
+<p style="margin:16px 0 0"><button>Open this time</button></p></form>
+<form method="post" action="/admin/bookings" class="card"><h3>Book for a client</h3><p class="muted small" style="margin:6px 0 0">For bookings made by phone. Any time works, even if it is closed.</p>
+<label for="b-client">Client</label><select id="b-client" name="client_id" required><option value="">Choose…</option>${clientsList().map((k) => html`<option value="${k.id}" ${k.id === pre ? raw('selected') : ''}>${k.name}</option>`)}</select>
+<div class="row"><div><label for="b-date">Date</label><input id="b-date" type="date" name="date" required></div><div><label for="b-time">Start</label><input id="b-time" type="time" name="time" required></div>
+<div><label for="b-kind">Type</label><select id="b-kind" name="kind">${Object.entries(KIND_LABEL).map(([k, l]) => html`<option value="${k}">${l}</option>`)}</select></div></div>
+<p style="margin:16px 0 0"><button>Book</button></p></form></div>`));
+  });
+
+  r.post('/schedule/slot', (req, res) => {
+    const st = String(req.body.starts_at || '');
+    if (/^\d{4}-\d{2}-\d{2}T/.test(st) && ['open', 'closed', 'regular'].includes(req.body.state)) setSlot(ctx, st, req.body.state);
+    res.redirect(303, back(req, '/admin/schedule'));
+  });
+
+  r.post('/schedule/day', async (req, res) => {
+    const day = DateTime.fromISO(String(req.body.date || ''), { zone: tz() });
+    if (day.isValid) {
+      const slots = await listSlots(ctx, { from: day.toJSDate(), days: 1, admin: true });
+      for (const sl of slots) {
+        if (sl.past || sl.state === 'booked') continue;
+        if (req.body.action === 'close' && sl.state === 'open') setSlot(ctx, sl.start, sl.regular ? 'closed' : 'regular');
+        if (req.body.action === 'reopen' && sl.state === 'closed') setSlot(ctx, sl.start, 'regular');
+      }
+    }
+    res.redirect(303, back(req, '/admin/schedule'));
+  });
+
+  r.post('/schedule/extra', (req, res) => {
+    const when = localToUtc(req.body.date, req.body.time, tz());
+    if (when) setSlot(ctx, when, 'open');
+    res.redirect(303, withMsg('/admin/schedule', when ? `Opened ${fmtSlot(when, tz())}.` : 'Please pick a date and time.'));
+  });
+
+  r.post('/bookings', async (req, res) => {
+    const when = localToUtc(req.body.date, req.body.time, tz());
+    try {
+      if (!when) throw new Error('Please pick a date and time.');
+      const b = await createBooking(ctx, { clientId: Number(req.body.client_id), startsAt: when, kind: req.body.kind, byCoach: true });
+      res.redirect(303, withMsg('/admin/schedule', `Booked ${getClient(db, b.client_id).name} for ${fmtSlot(b.starts_at, tz())}. They got a confirmation email.`));
+    } catch (err) {
+      res.redirect(303, withMsg('/admin/schedule', err.message));
+    }
+  });
+
+  r.post('/bookings/:id/cancel', async (req, res) => {
+    const b = getBooking(db, Number(req.params.id));
+    if (b && b.coach_id === C().id) await cancelBooking(ctx, b.id, { byCoach: true });
+    res.redirect(303, withMsg(back(req, '/admin/schedule'), 'Booking cancelled. The client got an email.'));
+  });
+
+  r.post('/bookings/:id/bill', (req, res) => {
+    const b = getBooking(db, Number(req.params.id));
+    if (b && b.coach_id === C().id && b.kind !== 'phone' && !b.session_id) {
+      const minutes = Math.round((new Date(b.ends_at) - new Date(b.starts_at)) / 60000);
+      const sid = db.prepare('INSERT INTO sessions (coach_id, client_id, kind, occurred_at, minutes, note) VALUES (?,?,?,?,?,?)')
+        .run(C().id, b.client_id, b.kind, b.starts_at, minutes, 'From booking').lastInsertRowid;
+      db.prepare('UPDATE bookings SET session_id=? WHERE id=?').run(sid, b.id);
+    }
+    res.redirect(303, withMsg(back(req, '/admin/schedule'), 'Added to next Monday\'s billing.'));
+  });
+
+  r.get('/schedule/hours', (req, res) => {
+    const s = getSettings(db, C().id);
+    res.send(render(req, 'Hours and rules', html`${top('Hours and rules', 'Her usual weekly hours. You can still open or close single times on the Schedule page.')}
+<form method="post" action="/admin/schedule/hours"><div class="card"><h3>Weekly hours</h3>
+<p class="muted small" style="margin:6px 0 0">Write each day's hours like <code>10:00-13:00, 14:00-18:00</code>. Leave a day empty if she doesn't work that day.</p>
+${[1, 2, 3, 4, 5, 6, 7].map((d) => html`<div class="row" style="grid-template-columns:140px minmax(0,1fr);align-items:center"><label for="h${d}" style="margin:10px 0 0">${DAY_NAMES[d]}</label>
+<input id="h${d}" name="h${d}" value="${s.hours[d] || ''}" placeholder="Closed" style="margin-top:10px"></div>`)}</div>
+<div class="card"><h3>Booking rules</h3><div class="row">
+<div><label for="r1">Session length (minutes)</label><input id="r1" name="slotMinutes" type="number" min="10" max="240" value="${s.slotMinutes}"></div>
+<div><label for="r2">Break between sessions (minutes)</label><input id="r2" name="bufferMinutes" type="number" min="0" max="120" value="${s.bufferMinutes}"></div>
+<div><label for="r3">Book at least (hours ahead)</label><input id="r3" name="noticeHours" type="number" min="0" max="336" value="${s.noticeHours}"></div>
+<div><label for="r4">Book up to (days ahead)</label><input id="r4" name="windowDays" type="number" min="1" max="120" value="${s.windowDays}"></div>
+<div><label for="r5">Online cancelling closes (hours before)</label><input id="r5" name="cancelHours" type="number" min="0" max="336" value="${s.cancelHours}"></div></div>
+<label>Session types clients can book</label><div class="kinds">${Object.entries(KIND_LABEL).map(([k, l]) => html`<label class="check" style="margin:0 14px 0 0"><input type="checkbox" name="kind_${k}" ${s.kinds.includes(k) ? raw('checked') : ''}> <span>${l}</span></label>`)}</div>
+<div class="row"><div><label for="r6">Zoom link (sent in Zoom confirmations)</label><input id="r6" name="zoomLink" value="${s.zoomLink}" placeholder="https://zoom.us/j/..."></div>
+<div><label for="r7">Address (sent in in-person confirmations)</label><input id="r7" name="address" value="${s.address}"></div></div>
+<label class="check" style="margin:18px 0 0"><input type="checkbox" name="enabled" ${s.enabled ? raw('checked') : ''}> <span>Online booking is on</span></label></div>
+<button>Save</button></form>`));
+  });
+
+  r.post('/schedule/hours', (req, res) => {
+    const s = getSettings(db, C().id);
+    const hours = {};
+    try {
+      for (const d of [1, 2, 3, 4, 5, 6, 7]) { const v = String(req.body[`h${d}`] || '').trim(); parseRanges(v); hours[d] = v; }
+    } catch (err) {
+      return res.redirect(303, withMsg('/admin/schedule/hours', `Not saved: ${err.message}`));
+    }
+    const num = (k, lo, hi) => { const n = Number.parseInt(req.body[k], 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : s[k]; };
+    const kinds = Object.keys(KIND_LABEL).filter((k) => req.body[`kind_${k}`]);
+    saveSettings(db, C().id, {
+      ...s, hours, enabled: Boolean(req.body.enabled), kinds: kinds.length ? kinds : ['phone'],
+      slotMinutes: num('slotMinutes', 10, 240), bufferMinutes: num('bufferMinutes', 0, 120), noticeHours: num('noticeHours', 0, 336),
+      windowDays: num('windowDays', 1, 120), cancelHours: num('cancelHours', 0, 336),
+      zoomLink: String(req.body.zoomLink || '').trim(), address: String(req.body.address || '').trim(),
+    });
+    res.redirect(303, withMsg('/admin/schedule', 'Hours and rules saved.'));
+  });
+
+  // ---------- Google Calendar sign-in ----------
+  const stateSig = (ts) => crypto.createHmac('sha256', config.sessionSecret).update(`google:${ts}`).digest('base64url');
+  r.get('/google/connect', (req, res) => {
+    if (!configStatus().google) return res.redirect(303, withMsg('/admin/schedule', 'Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET first.'));
+    const ts = String(Date.now());
+    res.redirect(google.authUrl(`${ts}.${stateSig(ts)}`));
+  });
+
+  r.get('/google/callback', async (req, res) => {
+    const [ts, sig] = String(req.query.state || '').split('.');
+    if (!ts || sig !== stateSig(ts) || Date.now() - Number(ts) > 15 * 60_000) return res.redirect(303, withMsg('/admin/schedule', 'Google sign-in expired. Please try again.'));
+    if (req.query.error || !req.query.code) return res.redirect(303, withMsg('/admin/schedule', 'Google Calendar was not connected.'));
+    try {
+      const email = await google.connect(ctx, String(req.query.code));
+      res.redirect(303, withMsg('/admin/schedule', `Connected to Google Calendar${email ? ` (${email})` : ''}.`));
+    } catch (err) {
+      res.redirect(303, withMsg('/admin/schedule', err.message));
+    }
+  });
+
+  r.post('/google/disconnect', (req, res) => {
+    google.disconnect(ctx);
+    res.redirect(303, withMsg('/admin/schedule', 'Google Calendar disconnected.'));
+  });
+
   // ---------- setup checklist ----------
   r.get('/setup', (req, res) => {
     const st = configStatus();
@@ -396,10 +589,12 @@ ${row(st.coachPhone, "Her phone (calls forward here)", `COACH_PHONE = ${formatPh
 ${row(st.stripe, 'Stripe (cards)', 'STRIPE_SECRET_KEY')}
 ${row(st.stripeWebhook, 'Stripe webhook', 'STRIPE_WEBHOOK_SECRET')}
 ${row(st.email, 'Email sending', 'EMAIL_FROM plus RESEND_API_KEY or SMTP_* settings')}
+${row(Boolean(google.account(ctx)), 'Google Calendar', st.google ? 'Connect on the Schedule page' : 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, then connect on the Schedule page')}
 ${row(st.sms, 'Texting new callers', 'SMS_ENABLED=true after Twilio approves the texting registration (A2P 10DLC); optional TWILIO_MESSAGING_SERVICE_SID')}
 </table></div>
 <h2>Paste these into Twilio and Stripe</h2>
 <div class="card"><p>Twilio → Phone Numbers → your number → "A call comes in" (Webhook, HTTP POST):<br><code>${config.publicUrl}/twilio/voice</code></p>
+<p>Google Cloud → APIs &amp; Services → Credentials → OAuth client → Authorized redirect URI:<br><code>${config.publicUrl}/admin/google/callback</code></p>
 <p>Stripe → Developers → Webhooks → Add endpoint:<br><code>${config.publicUrl}/stripe/webhook</code><br>
 <span class="muted">Events: checkout.session.completed, payment_intent.succeeded, payment_intent.payment_failed</span></p></div>
 <h2>Settings in use</h2><div class="card">Coach: ${C().name} · Time zone: ${C().timezone} · Business number: ${formatPhone(C().business_number) || 'not set'}
