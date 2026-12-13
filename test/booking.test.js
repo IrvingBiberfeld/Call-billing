@@ -12,6 +12,8 @@ const TZ = 'America/New_York';
 // Next Monday at 00:00 New York, at least a day away, so notice rules don't interfere.
 const nextMonday = () => DateTime.now().setZone(TZ).startOf('week').plus({ weeks: 1 });
 const at = (d, h, m = 0) => d.set({ hour: h, minute: m }).toUTC().toISO();
+// Most tests book a week or more ahead, so they switch to the "further ahead" rule.
+const furtherAhead = (t) => saveSettings(t.db, t.coach.id, { ...getSettings(t.db, t.coach.id), bookAhead: 'window' });
 
 test('parses weekly hours', () => {
   assert.deepEqual(parseRanges('10:00-13:00, 2pm-6pm'), [[600, 780], [840, 1080]]);
@@ -22,6 +24,7 @@ test('parses weekly hours', () => {
 
 test('slots come from her weekly hours: 45 minutes with a 15 minute break', async () => {
   const t = await setup();
+  furtherAhead(t);
   const mon = nextMonday();
   const slots = await listSlots(t.ctx, { from: mon.toJSDate(), days: 1 });
   // 10:00-13:00 -> 10, 11, 12 ; 14:00-18:00 -> 2, 3, 4, 5
@@ -34,6 +37,7 @@ test('slots come from her weekly hours: 45 minutes with a 15 minute break', asyn
 
 test('coach can close a normal time, open an extra one, and change weekly hours', async () => {
   const t = await setup();
+  furtherAhead(t);
   const mon = nextMonday();
   setSlot(t.ctx, at(mon, 10), 'closed');
   setSlot(t.ctx, at(mon, 19), 'open');
@@ -65,6 +69,7 @@ function fakeGoogle(busy) {
 
 test('Google Calendar: busy times are hidden, bookings are added and removed', async () => {
   const t = await setup();
+  furtherAhead(t);
   config.google.clientId = 'cid'; config.google.clientSecret = 'secret';
   const mon = nextMonday();
   const g = fakeGoogle([{ start: at(mon, 11, 30), end: at(mon, 12, 30) }]);
@@ -101,6 +106,7 @@ test('Google Calendar: busy times are hidden, bookings are added and removed', a
 
 test('client books from their page, sees it, and can cancel only until the cutoff', async () => {
   const t = await setup();
+  furtherAhead(t);
   const mon = nextMonday();
   const client = upsertClient(t.db, t.coach.id, { name: 'Jane Client', email: 'jane@example.com', phone: '+15551112222' });
   const page = await (await t.get(`/portal/${client.portal_token}/book`)).text();
@@ -146,5 +152,34 @@ test('dashboard schedule: close a time, book for a client, bill an in-person boo
   const s = t.db.prepare('SELECT * FROM sessions').get();
   assert.equal(s.minutes, 45);
   assert.equal(s.kind, 'in_person');
+  t.close();
+});
+
+test('day-before booking (default): clients only see and book tomorrow', async () => {
+  const t = await setup();
+  assert.equal(getSettings(t.db, t.coach.id).bookAhead, 'next_day');
+  const every = '10:00-13:00';
+  saveSettings(t.db, t.coach.id, { ...getSettings(t.db, t.coach.id), hours: { 1: every, 2: every, 3: every, 4: every, 5: every, 6: every, 7: every } });
+  const tomorrow = DateTime.now().setZone(TZ).startOf('day').plus({ days: 1 });
+  const later = tomorrow.plus({ days: 1 });
+
+  const slots = await listSlots(t.ctx, { days: 28 });
+  assert.deepEqual(slots.map((s) => s.start), [at(tomorrow, 10), at(tomorrow, 11), at(tomorrow, 12)]);
+  // Late in the evening, all of tomorrow is still open (no notice rule in this mode).
+  const lateTonight = DateTime.now().setZone(TZ).set({ hour: 23, minute: 30 }).toJSDate();
+  assert.equal((await listSlots(t.ctx, { now: lateTonight })).length, 3);
+  // The dashboard still shows every day.
+  assert.ok((await listSlots(t.ctx, { from: later.toJSDate(), days: 1, admin: true })).some((s) => s.start === at(later, 10)));
+
+  const client = upsertClient(t.db, t.coach.id, { name: 'Jane Client', email: 'jane@example.com', phone: '+15551112222' });
+  const page = await (await t.get(`/portal/${client.portal_token}/book`)).text();
+  assert.match(page, /book tomorrow/);
+  assert.ok(page.includes(`value="${at(tomorrow, 10)}"`));
+  assert.ok(!page.includes(`value="${at(later, 10)}"`));
+  await assert.rejects(createBooking(t.ctx, { clientId: client.id, startsAt: at(later, 10), kind: 'phone' }), /available/);
+  const b = await createBooking(t.ctx, { clientId: client.id, startsAt: at(tomorrow, 11), kind: 'phone' });
+  assert.equal(b.starts_at, at(tomorrow, 11));
+  // She can still book any day for a client.
+  await createBooking(t.ctx, { clientId: client.id, startsAt: at(later, 10), kind: 'phone', byCoach: true });
   t.close();
 });

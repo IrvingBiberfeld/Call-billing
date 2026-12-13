@@ -9,6 +9,9 @@ import { config } from './config.js';
 // Days: 1 = Monday ... 7 = Sunday. Each day is a list like "10:00-13:00, 14:00-18:00" ("" = closed).
 export const DEFAULT_SETTINGS = {
   enabled: true,
+  // 'next_day': clients can only book tomorrow (on Monday they see Tuesday's open times, and so on).
+  // 'window': clients can book from noticeHours up to windowDays ahead.
+  bookAhead: 'next_day',
   slotMinutes: 45,
   bufferMinutes: 15,
   noticeHours: 12,
@@ -64,8 +67,16 @@ export async function listSlots(ctx, { from = new Date(), days, admin = false, n
   const { db, coach } = ctx;
   const s = getSettings(db, coach.id);
   const zone = coach.timezone;
-  const start = DateTime.fromJSDate(from, { zone }).startOf('day');
-  const end = start.plus({ days: days ?? s.windowDays });
+  let start = DateTime.fromJSDate(from, { zone }).startOf('day');
+  let end = start.plus({ days: days ?? s.windowDays });
+  const nextDay = !admin && s.bookAhead === 'next_day';
+  if (nextDay) {
+    // Clients only ever see tomorrow, in her time zone.
+    const tomorrow = DateTime.fromJSDate(now, { zone }).startOf('day').plus({ days: 1 });
+    if (start < tomorrow) start = tomorrow;
+    if (end > tomorrow.plus({ days: 1 })) end = tomorrow.plus({ days: 1 });
+    if (end <= start) return [];
+  }
   const step = s.slotMinutes + s.bufferMinutes;
 
   const map = new Map();
@@ -97,7 +108,8 @@ export async function listSlots(ctx, { from = new Date(), days, admin = false, n
     console.error('Could not read Google Calendar:', err.message);
   }
   const ownEvents = new Set(bookings.map((b) => `${b.starts_at}|${b.ends_at}`));
-  const cutoff = DateTime.fromJSDate(now).plus({ hours: s.noticeHours }).toUTC().toISO();
+  // In next-day mode all of tomorrow is open today, so the notice rule doesn't apply.
+  const cutoff = DateTime.fromJSDate(now).plus({ hours: nextDay ? 0 : s.noticeHours }).toUTC().toISO();
 
   const slots = [...map.values()].sort((a, b) => a.start.localeCompare(b.start)).map((slot) => {
     const booking = bookings.find((b) => b.starts_at === slot.start || overlaps(slot.start, slot.end, b.starts_at, b.ends_at));
@@ -112,7 +124,8 @@ export async function listSlots(ctx, { from = new Date(), days, admin = false, n
 }
 
 export async function isBookable(ctx, startsAt) {
-  const slots = await listSlots(ctx, { from: new Date(), days: getSettings(ctx.db, ctx.coach.id).windowDays + 1 });
+  const s = getSettings(ctx.db, ctx.coach.id);
+  const slots = await listSlots(ctx, { from: new Date(), days: s.bookAhead === 'next_day' ? 2 : s.windowDays + 1 });
   return slots.find((x) => x.start === startsAt) || null;
 }
 

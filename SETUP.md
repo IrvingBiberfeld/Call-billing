@@ -96,7 +96,7 @@ Clients pick an open time on their account page (right after saving their card, 
 6. Copy the **Client ID** and **Client secret** into Railway as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
 7. On the dashboard open **Schedule → Connect Google Calendar** and sign in with **her** Google account. Google will say "Google hasn't verified this app": that's expected for a private app like this. Press **Advanced → Go to Call billing**, then allow access to the calendar.
 
-Then set her hours on **Schedule → Hours and rules** (her usual weekly hours, session length, break between sessions, how far ahead people can book, the cancellation cutoff, her Zoom link and office address).
+Then set her hours on **Schedule → Hours and rules** (her usual weekly hours, session length, break between sessions, whether clients book only the day before or further ahead, the cancellation cutoff, her Zoom link and office address).
 
 ## Step 7. Check it
 
@@ -110,7 +110,7 @@ Then test: sign up as a client yourself using the signup link (with your phone),
 - **Calling a client back:** she calls the business number from her own phone, enters her PIN then #, then the client's code (on the dashboard, e.g. `101`) then #, or a 10-digit number then #. The client sees the business number. You can also press **Call now** on a client's page: her phone rings, she presses a key, and the client is called.
 - **New callers** (not signed up yet) go straight through. They hear one short sentence first ("after your call we'll text you a link to set up billing"), and after they hang up they get the signup link by text. Their calls wait on the dashboard under "Callers who haven't signed up" and are charged the Monday after they sign up. If someone never signs up, their calls stay listed there; you can press **Resend link**, assign the call to a client, or waive it.
 - **Missed calls** go to voicemail; recordings show on the dashboard.
-- **Booking:** clients pick an open time on their account page. It appears on her Google Calendar and they get a confirmation email (with the business number to call, her Zoom link, or her address). They can cancel online up to the cutoff (24 hours before by default). For bookings made by phone, use **Schedule → Book for a client**.
+- **Booking:** clients pick an open time on their account page. By default they can only book the day before: on Monday they see Tuesday's open times, on Tuesday they see Wednesday's, and so on. You can change this on **Schedule → Hours and rules**. It appears on her Google Calendar and they get a confirmation email (with the business number to call, her Zoom link, or her address). They can cancel online up to the cutoff (24 hours before by default). For bookings made by phone, use **Schedule → Book for a client**.
 - **Opening and closing times:** on **Schedule**, click any time to close it when something comes up, or click it again to reopen. **Close day** closes a whole day. **Add an extra time** opens a one-off time outside her usual hours. Her usual weekly hours are under **Hours and rules**.
 - **In-person or Zoom sessions:** after a booked in-person or Zoom session, press **Bill this session** on the Schedule page (or add one by hand on the **In-person & Zoom** page). Phone sessions bill themselves from the call.
 - **Every Monday at 8 am** clients are charged for last week and get an itemized receipt. Anyone whose card fails gets an email with a link to update it, and shows as unpaid on the dashboard. As soon as they update the card it's charged automatically.

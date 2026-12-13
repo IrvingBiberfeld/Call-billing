@@ -178,14 +178,18 @@ ${canClientCancel(db, ctx.coach.id, b) ? html`<form method="post" action="/porta
       title: `Book a time – ${coach.name}`,
       kicker: req.query.welcome ? 'Your card is saved. One more step' : `Sessions with ${coach.name}`,
       heading: 'Pick a time',
-      lede: `Sessions are ${s.slotMinutes} minutes. Times are shown in ${zoneName(coach.timezone)}.`,
+      lede: s.bookAhead === 'next_day'
+        ? `Sessions are ${s.slotMinutes} minutes. Each day you can book tomorrow's open times. Times are shown in ${zoneName(coach.timezone)}.`
+        : `Sessions are ${s.slotMinutes} minutes. Times are shown in ${zoneName(coach.timezone)}.`,
       error: req.query.err || null,
       body: html`<form method="post" class="card">
 <h3>Type of session</h3><div class="kinds">${s.kinds.map((k, i) => html`<label class="kind"><input type="radio" name="kind" value="${k}" ${i === 0 ? raw('checked') : ''}><span>${KIND_LABEL[k]}</span></label>`)}</div>
 <h3 style="margin-top:22px">Open times</h3>
 ${days.size ? [...days.entries()].map(([day, list]) => html`<div class="day"><div class="dayname">${fmtDay(day)}</div><div class="slots">
 ${list.map((sl) => html`<label class="slot"><input type="radio" name="starts_at" value="${sl.start}" required><span data-utc="${sl.start}">${fmtTime(sl.start, coach.timezone)}</span></label>`)}</div></div>`)
-  : html`<div class="empty">No open times in the next ${s.windowDays} days. Please call to book.</div>`}
+  : s.bookAhead === 'next_day'
+    ? html`<div class="empty">No open times tomorrow. Tomorrow's times open here each day, so please check back tomorrow, or call to book.</div>`
+    : html`<div class="empty">No open times in the next ${s.windowDays} days. Please call to book.</div>`}
 <p class="muted small" id="tzhint" hidden></p>
 ${days.size ? html`<button class="block" style="margin-top:18px">Book this time</button>` : ''}
 <p style="text-align:center;margin:14px 0 0"><a href="/portal/${client.portal_token}" class="small">${req.query.welcome ? 'Skip for now' : 'Back to my account'}</a></p></form>

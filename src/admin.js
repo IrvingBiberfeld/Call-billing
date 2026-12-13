@@ -523,11 +523,16 @@ ${anyOpen ? html`<form method="post" action="/admin/schedule/day"><input type="h
 <p class="muted small" style="margin:6px 0 0">Write each day's hours like <code>10:00-13:00, 14:00-18:00</code>. Leave a day empty if she doesn't work that day.</p>
 ${[1, 2, 3, 4, 5, 6, 7].map((d) => html`<div class="row" style="grid-template-columns:140px minmax(0,1fr);align-items:center"><label for="h${d}" style="margin:10px 0 0">${DAY_NAMES[d]}</label>
 <input id="h${d}" name="h${d}" value="${s.hours[d] || ''}" placeholder="Closed" style="margin-top:10px"></div>`)}</div>
-<div class="card"><h3>Booking rules</h3><div class="row">
+<div class="card"><h3>Booking rules</h3>
+<label>When can clients book online?</label>
+<label class="check" style="margin:6px 0 0"><input type="radio" name="bookAhead" value="next_day" ${s.bookAhead === 'next_day' ? raw('checked') : ''}> <span>Only the day before: each day, clients can book tomorrow's open times (on Monday they see Tuesday)</span></label>
+<label class="check" style="margin:6px 0 0"><input type="radio" name="bookAhead" value="window" ${s.bookAhead !== 'next_day' ? raw('checked') : ''}> <span>Further ahead, using the two "Book at least" and "Book up to" numbers below</span></label>
+<p class="muted small" style="margin:6px 0 0">You can always book a client for any day yourself from the Schedule page.</p>
+<div class="row">
 <div><label for="r1">Session length (minutes)</label><input id="r1" name="slotMinutes" type="number" min="10" max="240" value="${s.slotMinutes}"></div>
 <div><label for="r2">Break between sessions (minutes)</label><input id="r2" name="bufferMinutes" type="number" min="0" max="120" value="${s.bufferMinutes}"></div>
-<div><label for="r3">Book at least (hours ahead)</label><input id="r3" name="noticeHours" type="number" min="0" max="336" value="${s.noticeHours}"></div>
-<div><label for="r4">Book up to (days ahead)</label><input id="r4" name="windowDays" type="number" min="1" max="120" value="${s.windowDays}"></div>
+<div><label for="r3">Book at least (hours ahead, "further ahead" only)</label><input id="r3" name="noticeHours" type="number" min="0" max="336" value="${s.noticeHours}"></div>
+<div><label for="r4">Book up to (days ahead, "further ahead" only)</label><input id="r4" name="windowDays" type="number" min="1" max="120" value="${s.windowDays}"></div>
 <div><label for="r5">Online cancelling closes (hours before)</label><input id="r5" name="cancelHours" type="number" min="0" max="336" value="${s.cancelHours}"></div></div>
 <label>Session types clients can book</label><div class="kinds">${Object.entries(KIND_LABEL).map(([k, l]) => html`<label class="check" style="margin:0 14px 0 0"><input type="checkbox" name="kind_${k}" ${s.kinds.includes(k) ? raw('checked') : ''}> <span>${l}</span></label>`)}</div>
 <div class="row"><div><label for="r6">Zoom link (sent in Zoom confirmations)</label><input id="r6" name="zoomLink" value="${s.zoomLink}" placeholder="https://zoom.us/j/..."></div>
@@ -547,7 +552,7 @@ ${[1, 2, 3, 4, 5, 6, 7].map((d) => html`<div class="row" style="grid-template-co
     const num = (k, lo, hi) => { const n = Number.parseInt(req.body[k], 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : s[k]; };
     const kinds = Object.keys(KIND_LABEL).filter((k) => req.body[`kind_${k}`]);
     saveSettings(db, C().id, {
-      ...s, hours, enabled: Boolean(req.body.enabled), kinds: kinds.length ? kinds : ['phone'],
+      ...s, hours, bookAhead: req.body.bookAhead === 'window' ? 'window' : 'next_day', enabled: Boolean(req.body.enabled), kinds: kinds.length ? kinds : ['phone'],
       slotMinutes: num('slotMinutes', 10, 240), bufferMinutes: num('bufferMinutes', 0, 120), noticeHours: num('noticeHours', 0, 336),
       windowDays: num('windowDays', 1, 120), cancelHours: num('cancelHours', 0, 336),
       zoomLink: String(req.body.zoomLink || '').trim(), address: String(req.body.address || '').trim(),
