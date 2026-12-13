@@ -214,8 +214,12 @@ ${weekDone ? html`<p class="muted small">Last week (${week.label}) has been bill
 
   // ---------- clients ----------
   r.get('/clients', (req, res) => {
-    const rows = db.prepare('SELECT * FROM clients WHERE coach_id=? ORDER BY active DESC, name').all(C().id);
-    res.send(render(req, 'Clients', html`${top('Clients')}
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    const rows = db.prepare('SELECT * FROM clients WHERE coach_id=? ORDER BY active DESC, name').all(C().id)
+      .filter((k) => !q || k.name.toLowerCase().includes(q) || (k.email || '').toLowerCase().includes(q) || (digits.length >= 3 && (k.phone || '').includes(digits)));
+    if (q && rows.length === 1) return res.redirect(`/admin/clients/${rows[0].id}`);
+    res.send(render(req, 'Clients', html`${top('Clients', q ? `${rows.length} match${rows.length === 1 ? '' : 'es'} for "${req.query.q}"` : '')}
 <div class="linkbox"><span>Clients usually sign themselves up here:</span><code>${signupUrl()}</code></div>
 <p class="muted small" style="margin:0 0 16px">You can also add someone below and send them their personal link to add a card.</p>
 <div class="tablewrap"><table class="stack"><tr><th>Code</th><th>Name</th><th>Phone</th><th>Email</th><th>Card</th></tr>
@@ -300,7 +304,7 @@ ${bookingRows(upcomingBookings(db, C().id, k.id), { showClient: false })}
   function sessionRows(sessions) {
     if (!sessions.length) return empty('None yet.');
     return html`<div class="tablewrap"><table class="stack"><tr><th>When</th><th>Client</th><th>Type</th><th class="num">Minutes</th><th>Note</th><th>Billing</th><th></th></tr>
-${sessions.map((s) => html`<tr><td class="nowrap">${fmtDateTime(s.occurred_at, tz())}</td><td>${who(getClient(db, s.client_id))}</td><td>${pill('', s.kind === 'zoom' ? 'Zoom' : 'In person')}</td>
+${sessions.map((s) => html`<tr><td class="nowrap">${fmtDateTime(s.occurred_at, tz())}</td><td>${who(getClient(db, s.client_id))}</td><td><span class="tag ${s.kind}">${s.kind === 'zoom' ? 'Zoom' : 'In person'}</span></td>
 <td class="num">${s.minutes}</td><td>${s.note || ''}</td><td class="small">${s.charge_id ? html`<a href="/admin/charges#c${s.charge_id}">Charge #${s.charge_id}</a>` : s.waived ? 'Free (waived)' : 'Next Monday'}</td>
 <td>${s.charge_id ? '' : html`<form class="inline" method="post" action="/admin/sessions/${s.id}/delete" onsubmit="return confirm('Delete this session?')"><button class="small danger">Delete</button></form>`}</td></tr>`)}</table></div>`;
   }
@@ -396,7 +400,7 @@ ${list.map((b) => {
     const k = getClient(db, b.client_id);
     const past = b.starts_at < new Date().toISOString();
     return html`<tr><td class="nowrap"><b>${fmtSlot(b.starts_at, tz())}</b>${b.booked_by === 'coach' ? html`<div class="muted small">Booked by you</div>` : ''}</td>
-${showClient ? html`<td>${who(k)}</td>` : ''}<td>${pill('', KIND_LABEL[b.kind])}</td>
+${showClient ? html`<td>${who(k)}</td>` : ''}<td><span class="tag ${b.kind}">${KIND_LABEL[b.kind]}</span></td>
 <td class="small">${b.google_event_id ? html`<span class="pill paid">On Google Calendar</span>` : b.google_error ? html`<span class="pill failed" title="${b.google_error}">Not added</span>` : html`<span class="muted">–</span>`}</td>
 <td><div class="actions">${past && b.kind !== 'phone' && !b.session_id ? html`<form class="inline" method="post" action="/admin/bookings/${b.id}/bill"><button class="small">Bill this session</button></form>` : ''}
 ${b.session_id ? html`<span class="muted small">Billed as a session</span>` : ''}

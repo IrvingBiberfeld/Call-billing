@@ -41,17 +41,17 @@ export function publicRouter(ctx) {
 
   // ---------- one-time signup ----------
   function joinPage(coach, { error, values = {} } = {}) {
-    return clientPage({
+    return clientPage({ brand: ctx.coach.name,
       title: `Sign up – ${coach.name}`,
-      kicker: 'Sessions with',
-      heading: coach.name,
-      lede: 'Sign up once and your sessions are billed for you. No invoices to chase, no transfers to remember.',
+      kicker: `Sessions with ${coach.name}`,
+      heading: 'Sign up once. Billing takes care of itself.',
+      lede: 'Your sessions are billed by the minute and charged each Monday. No invoices to chase, no transfers to remember.',
       error,
-      body: html`<div class="steps">
-<div class="step">${icon('calendar', 22)}<b>Pick your times</b>Right after you save your card.</div>
-<div class="step">${icon('phone', 22)}<b>Talk as usual</b>By phone, Zoom or in person.</div>
-<div class="step">${icon('mail', 22)}<b>Monday receipt</b>Your saved card pays, with an itemized email.</div></div>
-<div class="card"><h3>Rates</h3>${ratesList(db, coach)}<p class="muted small" style="margin:10px 0 0">Billed by the minute, rounded to the nearest minute.</p></div>
+      aside: html`<div class="hero-card"><div class="muted small" style="font-weight:700">How it works</div>
+<div class="hc-row"><span class="hc-ic" style="background:var(--blue)">${icon('card', 18)}</span><div><b>Save your card once</b><span>On Stripe's secure page. Nothing is charged today.</span></div></div>
+<div class="hc-row"><span class="hc-ic" style="background:var(--violet)">${icon('calendar', 18)}</span><div><b>Pick your times</b><span>Phone, Zoom or in person.</span></div></div>
+<div class="hc-row"><span class="hc-ic" style="background:var(--green)">${icon('mail', 18)}</span><div><b>Monday receipt</b><span>Last week's sessions, itemized by email.</span></div></div></div>`,
+      body: html`<div class="card"><h3>Rates</h3>${ratesList(db, coach)}<p class="muted small" style="margin:10px 0 0">Billed by the minute, rounded to the nearest minute.</p></div>
 <form method="post" class="card"><h3>Your details</h3>
 <label for="f-name">Full name</label><input id="f-name" name="name" autocomplete="name" required value="${values.name || ''}">
 <label for="f-email">Email for receipts</label><input id="f-email" name="email" type="email" autocomplete="email" required value="${values.email || ''}">
@@ -92,7 +92,7 @@ export function publicRouter(ctx) {
   // ---------- privacy and terms (texting registration requires both) ----------
   r.get('/privacy', (req, res) => {
     const c = ctx.coach;
-    res.send(clientPage({ title: `Privacy – ${c.name}`, kicker: c.name, heading: 'Privacy policy', body: html`<div class="card">
+    res.send(clientPage({ brand: ctx.coach.name, title: `Privacy – ${c.name}`, kicker: c.name, heading: 'Privacy policy', body: html`<div class="card">
 <p>We collect your name, email, phone number, the times and lengths of calls with ${c.name}, and in-person or Zoom sessions, so we can bill you for sessions.</p>
 <p>Card details are entered on Stripe's secure page and stored by Stripe, not on this site. Calls are connected through Twilio. Emails are sent through our email provider.</p>
 <p>We use your phone number to match your calls to your account and, if you call before signing up, to text you a signup link. We do not sell or share your information, and mobile phone numbers and texting consent are never shared with third parties for marketing.</p>
@@ -101,7 +101,7 @@ export function publicRouter(ctx) {
 
   r.get('/terms', (req, res) => {
     const c = ctx.coach;
-    res.send(clientPage({ title: `Terms – ${c.name}`, kicker: c.name, heading: 'Terms', body: html`<div class="card">
+    res.send(clientPage({ brand: ctx.coach.name, title: `Terms – ${c.name}`, kicker: c.name, heading: 'Terms', body: html`<div class="card">
 <p><b>Billing.</b> Sessions are billed by the minute at the rates on the signup page, rounded to the nearest minute. Each Monday your saved card is charged for the previous week and you get an itemized receipt by email. Calls made before you signed up, from the phone number you sign up with, are included in your first charge.</p>
 <p><b>Text messages.</b> If you call ${c.name} before signing up, you'll get one text with a signup link, and we may text you your account link if you ask. Message frequency varies and is low. Message and data rates may apply. Reply STOP to opt out, HELP for help.</p>
 <p><b>Questions</b> about a charge: reply to any receipt email.</p></div>` }));
@@ -117,9 +117,19 @@ export function publicRouter(ctx) {
     const charges = db.prepare(`SELECT * FROM charges WHERE client_id=? AND status!='void' ORDER BY created_at DESC LIMIT 52`).all(client.id);
     const unpaid = charges.filter((c) => ['failed', 'no_card'].includes(c.status));
     const range = (c) => `${fmtDate(c.period_start, coach.timezone)} – ${fmtDate(new Date(new Date(c.period_end) - 1).toISOString(), coach.timezone)}`;
-    res.send(clientPage({
+    res.send(clientPage({ brand: ctx.coach.name,
       title: `Your account – ${coach.name}`,
       kicker: `Your sessions with ${coach.name}`,
+      lede: 'Your sessions, card and receipts in one place.',
+      aside: (() => {
+        const s = getSettings(db, coach.id);
+        if (!s.enabled) return '';
+        const next = upcomingBookings(db, coach.id, client.id)[0];
+        return html`<div class="hero-card"><div class="muted small" style="font-weight:700">Next session</div>
+${next ? html`<div class="hc-row"><span class="hc-ic" style="background:var(--violet)">${icon('calendar', 18)}</span><div><b>${fmtSlot(next.starts_at, coach.timezone)}</b><span>${KIND_LABEL[next.kind]} · ${s.slotMinutes} minutes</span></div></div>`
+    : html`<div class="hc-row"><span class="hc-ic" style="background:var(--grey)">${icon('calendar', 18)}</span><div><b>Nothing booked yet</b><span>Pick a time that suits you.</span></div></div>`}
+<a class="btn" href="/portal/${client.portal_token}/book">${icon('calendar', 16)} Book a time</a></div>`;
+      })(),
       heading: `Hi ${client.name.split(' ')[0]}`,
       flash: req.query.saved ? 'Your card is saved. Thank you!' : req.query.booked ? 'You are booked. A confirmation is on its way to your email.' : req.query.cancelledBooking ? 'Your session was cancelled.' : null,
       error: req.query.cancelled ? 'Your card was not changed.' : req.query.err || null,
@@ -164,7 +174,7 @@ ${canClientCancel(db, ctx.coach.id, b) ? html`<form method="post" action="/porta
       if (!days.has(k)) days.set(k, []);
       days.get(k).push(sl);
     }
-    res.send(clientPage({
+    res.send(clientPage({ brand: ctx.coach.name,
       title: `Book a time – ${coach.name}`,
       kicker: req.query.welcome ? 'Your card is saved. One more step' : `Sessions with ${coach.name}`,
       heading: 'Pick a time',

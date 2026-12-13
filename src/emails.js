@@ -7,34 +7,34 @@ import { config } from './config.js';
 const portalUrl = (client) => `${config.publicUrl}/portal/${client.portal_token}`;
 
 const FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const SERIF = "Georgia,'Times New Roman',serif";
+const SERIF = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
 // Email-safe layout: tables and inline styles only. Plum header with the coach's name, white card on blush.
 function wrap(coach, { title, body }) {
-  return html`<!DOCTYPE html><html><body style="margin:0;padding:0;background:#faf4f5">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf4f5"><tr><td align="center" style="padding:28px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #ecdfe3;border-radius:14px;overflow:hidden">
-<tr><td style="background:#3a1d3f;padding:26px 28px 22px;border-bottom:5px solid #b8325f">
-<div style="font:14px ${raw(FONT)};color:#e8cfdb">${coach.name}</div>
-<div style="font:600 26px/1.2 ${raw(SERIF)};color:#ffffff;margin-top:6px">${title}</div></td></tr>
-<tr><td style="padding:26px 28px;font:15px/1.6 ${raw(FONT)};color:#241a26">${body}</td></tr>
-<tr><td style="padding:16px 28px 22px;border-top:1px solid #ecdfe3;font:12px/1.5 ${raw(FONT)};color:#76697a">
+  return html`<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f4f5fa">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5fa"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e6e8f0;border-radius:14px;overflow:hidden">
+<tr><td style="background:#1c1830;padding:26px 28px 22px;border-bottom:5px solid #d6336c">
+<div style="font:14px ${raw(FONT)};color:#cfcae0">${coach.name}</div>
+<div style="font:800 24px/1.25 ${raw(SERIF)};color:#ffffff;margin-top:6px">${title}</div></td></tr>
+<tr><td style="padding:26px 28px;font:15px/1.6 ${raw(FONT)};color:#1f2440">${body}</td></tr>
+<tr><td style="padding:16px 28px 22px;border-top:1px solid #e6e8f0;font:12px/1.5 ${raw(FONT)};color:#6b7086">
 Questions about a charge? Just reply to this email.</td></tr>
 </table></td></tr></table></body></html>`.toString();
 }
 
 const button = (url, label) => html`<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0 6px"><tr>
-<td style="background:#b8325f;border-radius:10px"><a href="${url}" style="display:inline-block;padding:12px 22px;font:600 15px ${raw(FONT)};color:#ffffff;text-decoration:none">${label}</a></td></tr></table>`;
+<td style="background:#d6336c;border-radius:10px"><a href="${url}" style="display:inline-block;padding:12px 22px;font:600 15px ${raw(FONT)};color:#ffffff;text-decoration:none">${label}</a></td></tr></table>`;
 
-const cell = 'padding:10px 0;border-bottom:1px solid #f1e6ea;font-size:14px;vertical-align:top';
-const headCell = 'padding:0 0 8px;border-bottom:1px solid #ecdfe3;font-size:12px;color:#76697a;font-weight:600';
+const cell = 'padding:10px 0;border-bottom:1px solid #eef0f6;font-size:14px;vertical-align:top';
+const headCell = 'padding:0 0 8px;border-bottom:1px solid #e6e8f0;font-size:12px;color:#6b7086;font-weight:600';
 
 function itemsTable(items, coach, total) {
   return html`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:18px 0 4px">
 <tr><td style="${headCell}">Session</td><td align="right" style="${headCell}">Minutes</td><td align="right" style="${headCell}">Amount</td></tr>
-${items.map((i) => html`<tr><td style="${cell}"><div style="font-weight:600">${i.description}</div><div style="color:#76697a;font-size:13px">${fmtDateTime(i.occurred_at, coach.timezone)}</div></td>
+${items.map((i) => html`<tr><td style="${cell}"><div style="font-weight:600">${i.description}</div><div style="color:#6b7086;font-size:13px">${fmtDateTime(i.occurred_at, coach.timezone)}</div></td>
 <td align="right" style="${cell}">${i.minutes}</td><td align="right" style="${cell};white-space:nowrap">${money(i.amount_cents)}</td></tr>`)}
-<tr><td style="padding:14px 0 0;font-weight:600">Total</td><td></td><td align="right" style="padding:14px 0 0;font:600 20px ${raw(SERIF)};color:#3a1d3f;white-space:nowrap">${money(total)}</td></tr>
+<tr><td style="padding:14px 0 0;font-weight:600">Total</td><td></td><td align="right" style="padding:14px 0 0;font:600 20px ${raw(SERIF)};color:#1c1830;white-space:nowrap">${money(total)}</td></tr>
 </table>`;
 }
 
@@ -53,7 +53,7 @@ export function welcomeEmail(coach, client) {
     html: wrap(coach, { title: "You're all set", body: html`<p style="margin:0 0 12px">Hi ${client.name.split(' ')[0]},</p>
 <p style="margin:0 0 12px">Your card is saved. Each Monday you'll be charged for the previous week's sessions, and you'll get an itemized receipt like this one by email.</p>
 <p style="margin:0">Your personal page shows past receipts and lets you update your card any time.</p>${button(url, 'Open my page')}
-<p style="margin:10px 0 0;font-size:13px;color:#76697a">Please keep this link private.</p>` }),
+<p style="margin:10px 0 0;font-size:13px;color:#6b7086">Please keep this link private.</p>` }),
   };
 }
 
@@ -67,7 +67,7 @@ export function receiptEmail(coach, client, charge, items) {
     html: wrap(coach, { title: `Receipt · ${money(charge.amount_cents)}`, body: html`<p style="margin:0 0 6px">Hi ${client.name.split(' ')[0]},</p>
 <p style="margin:0">Thank you. We charged <b>${money(charge.amount_cents)}</b>${card} for last week's sessions.</p>
 ${itemsTable(items, coach, charge.amount_cents)}
-<p style="margin:18px 0 0;font-size:14px"><a href="${url}" style="color:#b8325f">See all receipts or update your card</a></p>` }),
+<p style="margin:18px 0 0;font-size:14px"><a href="${url}" style="color:#d6336c">See all receipts or update your card</a></p>` }),
   };
 }
 
@@ -84,7 +84,7 @@ export function paymentProblemEmail(coach, client, charge, items, reason) {
 <p style="margin:0">${intro}</p>
 ${itemsTable(items, coach, charge.amount_cents)}
 ${button(url, reason === 'no_card' ? 'Add my card' : 'Update my card')}
-<p style="margin:6px 0 0;font-size:14px;color:#76697a">As soon as it's updated we'll charge it automatically. Nothing else to do.</p>` }),
+<p style="margin:6px 0 0;font-size:14px;color:#6b7086">As soon as it's updated we'll charge it automatically. Nothing else to do.</p>` }),
   };
 }
 
@@ -122,11 +122,11 @@ export function bookingEmail(coach, client, booking, settings) {
     subject: `Booked: ${KIND[booking.kind]} with ${coach.name}, ${when}`,
     text: `Hi ${client.name.split(' ')[0]},\n\nYou're booked for a ${KIND[booking.kind].toLowerCase()} with ${coach.name}:\n${when} (${settings.slotMinutes} minutes)\n\n${how}\n\nTo see or cancel your booking: ${url}\n(Online cancellation closes ${settings.cancelHours} hours before.)`,
     html: wrap(coach, { title: "You're booked", body: html`<p style="margin:0 0 14px">Hi ${client.name.split(' ')[0]},</p>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf4f5;border-radius:12px"><tr><td style="padding:16px 18px">
-<div style="font-size:13px;color:#76697a">${KIND[booking.kind]} · ${settings.slotMinutes} minutes</div>
-<div style="font:600 21px/1.3 ${raw(SERIF)};color:#3a1d3f;margin-top:4px">${when}</div></td></tr></table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5fa;border-radius:12px"><tr><td style="padding:16px 18px">
+<div style="font-size:13px;color:#6b7086">${KIND[booking.kind]} · ${settings.slotMinutes} minutes</div>
+<div style="font:600 21px/1.3 ${raw(SERIF)};color:#1c1830;margin-top:4px">${when}</div></td></tr></table>
 <p style="margin:16px 0 0">${how}</p>${button(url, 'See or cancel my booking')}
-<p style="margin:6px 0 0;font-size:13px;color:#76697a">Online cancellation closes ${settings.cancelHours} hours before your session.</p>` }),
+<p style="margin:6px 0 0;font-size:13px;color:#6b7086">Online cancellation closes ${settings.cancelHours} hours before your session.</p>` }),
   };
 }
 
